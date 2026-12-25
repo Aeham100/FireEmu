@@ -69,6 +69,7 @@ jobs:
               --disable-rbd --disable-smartcard --disable-usb-redir \
               --disable-opengl --disable-virglrenderer \
               --disable-capstone --disable-libnfs --disable-libssh \
+              --disable-dbus-display \
               || exit 12
             ninja -j"$(nproc)" || exit 13
             find . -name '*.a' | head -20
