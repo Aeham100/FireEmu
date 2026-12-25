@@ -97,21 +97,31 @@ jobs:
             gcc -O1 -g -std=gnu11 $INC $CFLAGS -c native/qemu_adapter.c -o adapter.o || exit 11
             gcc -O1 -g -std=gnu11 -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o adapter_smoke.o || exit 12
             set +x
-            # QEMU's meson build may produce .a, .so, or both depending on
-            # default_library; link whatever exists (group + rpath for .so).
-            echo "DIAG archives-a=$(find qemu-build -name '*.a' | wc -l) archives-so=$(find qemu-build -name '*.so' | wc -l)"
-            ls qemu-build/*.a qemu-build/*.so 2>/dev/null | sed 's/^/DIAG rootlib: /'
-            ninja -C qemu-build -t commands qemu-system-arm 2>/dev/null \
-              | grep -m1 -E -- '-o qemu-system-arm' | cut -c1-500 | sed 's/^/DIAG linkline: /'
+            # Exact library list from qemu-system-arm's own link command
+            # (meson layout varies; ninja -t commands is ground truth).
+            python3 native/test/extract_qemu_libs.py qemu-build /tmp/qemu-libs.txt
+            mapfile -t QLIBS < /tmp/qemu-libs.txt
+            QREL=()
+            RPATHS=""
+            for l in "${QLIBS[@]}"; do
+              case "$l" in
+                /*) q="$l" ;;
+                qemu-build/*) q="$l" ;;
+                *) q="qemu-build/$l" ;;
+              esac
+              QREL+=("$q")
+              [ -e "$q" ] || echo "DIAG missing-lib: $q"
+              case "$q" in
+                *.so) RPATHS="$RPATHS -Wl,-rpath,$PWD/$(dirname "$q")" ;;
+              esac
+            done
+            echo "DIAG qlibs=${#QLIBS[@]}"
             set -x
-            ARK="$(find qemu-build \( -name '*.a' -o -name '*.so' \) | sort)"
-            RPATHS="$(find qemu-build -name '*.so' -exec dirname {} \; | sort -u \
-                       | sed "s|^|-Wl,-rpath,$PWD/|" | tr '\n' ' ')"
             # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
             # drop libraries whose symbols are only referenced by members
             # pulled later (QOM object_* symbols needed by libqemuutil).
             gcc -O1 -g -pthread adapter_smoke.o adapter.o \
-              -Wl,--no-as-needed -Wl,--start-group $ARK -Wl,--end-group \
+              -Wl,--no-as-needed -Wl,--start-group "${QREL[@]}" -Wl,--end-group \
               $(pkg-config --libs glib-2.0 pixman-1) -lz -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
             set +x
