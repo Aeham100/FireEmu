@@ -182,8 +182,62 @@ object FirmwareAnalyzer {
                 errors = listOf("File does not exist: ${file.absolutePath}")
             )
         }
-        FileInputStream(file).use { input ->
-            return analyze(input, file.name)
+        val report = FileInputStream(file).use { input -> analyze(input, file.name) }
+        // Loose ext4 images carry their identity inside the filesystem
+        // (build.prop / application.ini); probe it the same way ZIP
+        // packages are probed so separately imported system images get
+        // real version/device detection instead of a filename guess.
+        return if (report.kind == FirmwareKind.EXT4_IMAGE) enrichFromExt4(file, report) else report
+    }
+
+    private fun enrichFromExt4(file: File, report: FirmwareReport): FirmwareReport {
+        val source = try {
+            RandomAccessExt4Source(file)
+        } catch (e: Exception) {
+            return report
+        }
+        return try {
+            val ext4 = Ext4ImageReader(source)
+            var props: Map<String, String> = emptyMap()
+            var propsPath: String? = null
+            for (candidate in listOf("build.prop", "system/build.prop")) {
+                val bytes = ext4.readFile(candidate, MAX_TEXT_ENTRY_BYTES.toLong()) ?: continue
+                val parsed = parseProperties(bytes.toString(Charsets.UTF_8))
+                if (parsed.isNotEmpty()) {
+                    props = parsed
+                    propsPath = candidate
+                    break
+                }
+            }
+            val iniBytes = ext4.readFile("b2g/application.ini", MAX_TEXT_ENTRY_BYTES.toLong())
+                ?: ext4.readFile("system/b2g/application.ini", MAX_TEXT_ENTRY_BYTES.toLong())
+            val geckoVersion = iniBytes?.let { parseGeckoVersion(it.toString(Charsets.UTF_8)) }
+            val hasB2g = iniBytes != null
+            if (props.isEmpty() && geckoVersion == null && !hasB2g) {
+                report
+            } else {
+                val guess = detectFxOsVersion(
+                    sourceName = report.sourceName,
+                    buildProps = props,
+                    geckoVersion = geckoVersion,
+                    extraHaystacks = listOfNotNull(geckoVersion?.let { "Version=$it" })
+                )
+                val codename = report.detectedDeviceCodename
+                    ?: detectDeviceCodename(report.sourceName, emptyList(), emptyList(), props)
+                report.copy(
+                    buildProps = props,
+                    hasB2gTree = report.hasB2gTree || hasB2g,
+                    fxOsGuess = if (guess.version != null) guess else report.fxOsGuess,
+                    detectedDeviceCodename = codename,
+                    warnings = report.warnings + listOfNotNull(
+                        propsPath?.let { "Read '$it' from inside the ext4 image for version/device detection." }
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            report
+        } finally {
+            source.close()
         }
     }
 
