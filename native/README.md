@@ -1,9 +1,9 @@
 # FireEmu native core (`libfireemu_core.so`)
 
 FireEmu boots genuine Firefox OS guests with a **QEMU-based system
-emulation core** cross-compiled for Android (TCG, no root, no KVM — the
-same approach as the Limbo emulator). This directory contains everything
-needed to build and link that core.
+emulation core** cross-compiled for Android (TCG software emulation —
+no root, no KVM, which Android apps cannot use anyway). This directory
+contains everything needed to build and link that core.
 
 ## What ships by default
 
@@ -34,14 +34,61 @@ native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 prerequisite (NDK clang, meson/ninja, glib/pixman pkg-config files, and —
 until it lands — the machine adapter `native/qemu_adapter.c`).
 
+## Embedding strategy
+
+Two QEMU-on-Android shapes exist; only one is viable for FireEmu:
+
+- **Subprocess binary** (`qemu-system-arm` executed as a child process,
+  as older ports like Limbo did): modern Android (10+) forbids executing
+  binaries from app-owned writable directories (W^X policy + SELinux),
+  so this cannot ship in a Play-compatible, no-root app.
+- **In-process library** (chosen): QEMU's `arm-softmmu` objects are
+  linked into `libfireemu_core.so` and driven from a dedicated native
+  thread inside FireEmu's own process. Display frames come from QEMU's
+  graphical console surface, copied into the host `Surface`; touch and
+  keyboard input go back through QEMU's input API
+  (`qemu_input_event_send`-style absolute-pointer/key events).
+
+Consequences the adapter must respect:
+
+- QEMU assumes a `main()`-style process environment (glib main loop,
+  signals, threads). The adapter owns that loop on its thread and the
+  Kotlin side only sends commands (start/pause/resume/stop) across JNI.
+- **One guest VM per process lifetime.** QEMU's global state does not
+  support cleanly tearing down and re-creating a second machine in the
+  same process. Switching firmware therefore means stopping the engine
+  thread and, in the worst case, restarting the process (Android makes
+  this cheap via a dedicated `:emulator` process) — the app must never
+  silently reuse a half-torn-down VM.
+- TCG JIT needs executable anonymous mappings; that is permitted for
+  in-process JITs on Android (unlike file execution above).
+
+## Machine models: the hard constraint
+
+Linking QEMU is necessary but not sufficient — a guest also needs a
+*machine* that matches its kernel and drivers:
+
+- Upstream QEMU (9.x) has **no** MSM8225 (Flame), APQ8064 (Nexus 4) or
+  other retail Firefox OS SoC models, and no `goldfish`/`ranchu` machine
+  (those live in Google's Android Emulator fork). Retail B2G images are
+  therefore blocked by design until exact SoC models exist; the
+  compatibility checker says so instead of failing obscurely at boot.
+- Mozilla's *emulator* builds target goldfish/ranchu. Booting one under
+  upstream QEMU needs either porting that machine + devices from the
+  AOSP emulator fork (large, GPLv2 — licence-compatible with this
+  project, but a major piece of work), or building B2G kernels for
+  QEMU's generic `virt` machine (no such official kernels exist).
+- Until one of those paths produces a genuine image reaching Gaia,
+  **no Firefox OS version is claimed as supported**, regardless of how
+  well the adapter links. `docs/COMPATIBILITY.md` tracks this honestly.
+
 ## Remaining adapter work (tracked, not faked)
 
 Linking QEMU archives is only half the job. The adapter must wire:
 
-1. **Machine selection** — `goldfish`/`ranchu` for Mozilla emulator
-   builds; retail devices (Flame `flame`, Nexus 4 `mako`, …) need exact
-   SoC machine models and are reported blocked by the compatibility
-   checker until those exist.
+1. **Machine selection** — see "Machine models" above; the adapter
+   must refuse to start a guest on a machine its kernel cannot drive,
+   which the compatibility checker already enforces host-side.
 2. **Display handover** — guest framebuffer → Android `Surface`
    (the Emulator screen reserves the surface; nothing is drawn until a
    real guest produces frames).
