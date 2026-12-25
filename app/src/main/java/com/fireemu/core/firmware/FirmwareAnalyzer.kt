@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.PushbackInputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -173,6 +174,9 @@ object FirmwareAnalyzer {
         "build.prop", "application.ini", "platform.ini", "distribution.ini"
     )
 
+    /** Upper bound for a boot-image ramdisk we are willing to read for probing. */
+    private const val MAX_RAMDISK_BYTES = 64L * 1024 * 1024
+
     /** Upper bound for spooling one ZIP entry to a temp file for probing. */
     private const val MAX_SPOOL_BYTES = 2L * 1024 * 1024 * 1024
 
@@ -199,8 +203,61 @@ object FirmwareAnalyzer {
                 probeImageFile(file),
                 "Read 'build.prop' from inside the image for version/device detection."
             )
+            FirmwareKind.BOOT_IMAGE -> applyBootRamdiskProbe(report, file)
             else -> report
         }
+    }
+
+    /**
+     * Boot-image ramdisks carry `default.prop` with device identity
+     * (e.g. `ro.product.device`). When the file name and kernel
+     * command line gave no codename, read it from the ramdisk.
+     */
+    private fun applyBootRamdiskProbe(report: FirmwareReport, file: File): FirmwareReport {
+        if (report.detectedDeviceCodename != null) return report
+        val boot = report.bootImage ?: return report
+        val props = probeBootRamdisk(file, boot)
+        if (props.isEmpty()) return report
+        val codename = detectDeviceCodename(report.sourceName, emptyList(), emptyList(), props)
+            ?: return report
+        return report.copy(
+            detectedDeviceCodename = codename,
+            warnings = report.warnings +
+                "Read device codename from the boot image ramdisk (default.prop/build.prop)."
+        )
+    }
+
+    private fun probeBootRamdisk(file: File, boot: BootImageInfo): Map<String, String> {
+        if (boot.ramdiskSize <= 0 || boot.ramdiskSize > MAX_RAMDISK_BYTES) return emptyMap()
+        val pageSize = boot.pageSize
+        if (pageSize <= 0) return emptyMap()
+        // Android boot image layout: header page, kernel pages, ramdisk.
+        val kernelPages = (boot.kernelSize + pageSize - 1) / pageSize
+        val offset = (1 + kernelPages) * pageSize
+        val ramdisk = try {
+            RandomAccessFile(file, "r").use { raf ->
+                if (raf.length() < offset + boot.ramdiskSize) return emptyMap()
+                raf.seek(offset)
+                val bytes = ByteArray(boot.ramdiskSize.toInt())
+                var total = 0
+                while (total < bytes.size) {
+                    val read = raf.read(bytes, total, bytes.size - total)
+                    if (read < 0) return emptyMap()
+                    total += read
+                }
+                bytes
+            }
+        } catch (e: Exception) {
+            return emptyMap()
+        }
+        val texts = RamdiskReader.readTexts(ramdisk, setOf("default.prop", "build.prop"))
+        val props = mutableMapOf<String, String>()
+        for ((_, text) in texts) {
+            for ((key, value) in parseProperties(text)) {
+                if (!props.containsKey(key)) props[key] = value
+            }
+        }
+        return props
     }
 
     /** Signals probed from inside an ext4 filesystem image. */

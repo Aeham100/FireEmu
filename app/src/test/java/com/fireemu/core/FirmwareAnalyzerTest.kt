@@ -5,6 +5,7 @@ import com.fireemu.core.firmware.FirmwareAnalyzer
 import com.fireemu.core.firmware.FirmwareKind
 import com.fireemu.core.firmware.Hashing
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -203,6 +204,21 @@ class FirmwareAnalyzerTest {
         val report = FirmwareAnalyzer.analyze(tempBytesFile("update.zip", zip))
         assertEquals("2.2", report.fxOsGuess.version)
         assertEquals(DetectionConfidence.LOW, report.fxOsGuess.confidence)
+    }
+
+    @Test
+    fun bootImageCodenameComesFromRamdiskDefaultProp() {
+        // Genuine-layout v0 boot image whose gzip-cpio ramdisk carries
+        // default.prop with ro.product.device=flame. The file name and
+        // kernel command line intentionally give no codename hint.
+        val stream = javaClass.getResourceAsStream("/fixtures/boot-ramdisk.img")
+            ?: error("missing test fixture /fixtures/boot-ramdisk.img")
+        val bytes = stream.use { it.readBytes() }
+        val report = FirmwareAnalyzer.analyze(tempBytesFile("boot.img", bytes))
+        assertEquals(FirmwareKind.BOOT_IMAGE, report.kind)
+        assertNotNull(report.bootImage)
+        assertTrue(report.bootImage!!.ramdiskSize > 0)
+        assertEquals("flame", report.detectedDeviceCodename)
     }
 
     @Test
