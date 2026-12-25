@@ -2,7 +2,6 @@ package com.fireemu.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,7 +13,7 @@ import com.fireemu.core.settings.ThemeMode
  *
  * Brand palette: a deep flame orange primary on warm neutrals, tuned for
  * both light and dark system themes. Expressive motion (spring-based
- * MotionScheme) is used for shared-element and container motion.
+ * default Material 3 motion tokens are used.
  */
 
 private val LightScheme = lightColorScheme(
@@ -91,7 +90,6 @@ fun FireEmuTheme(
     }
     MaterialTheme(
         colorScheme = if (darkTheme) DarkScheme else LightScheme,
-        motionScheme = MotionScheme.expressive(),
         content = content
     )
 }

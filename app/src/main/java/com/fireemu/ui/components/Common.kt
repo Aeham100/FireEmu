@@ -139,7 +139,7 @@ fun overallLabel(overall: CompatibilityOverall): String = stringResource(
         CompatibilityOverall.READY_FOR_BOOT_TEST -> R.string.status_ready_for_boot_test
         CompatibilityOverall.BOOT_VERIFIED -> R.string.status_boot_verified
     }
-}
+)
 
 @Composable
 fun overallContainerColor(overall: CompatibilityOverall): Color = when (overall) {

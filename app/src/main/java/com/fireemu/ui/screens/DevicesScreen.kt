@@ -156,7 +156,12 @@ fun DevicesScreen(viewModel: FireEmuViewModel) {
             onDismiss = { editing = null },
             onSave = { edited ->
                 val error = viewModel.saveDevice(edited)
-                if (error == null) editing = null else error
+                if (error == null) {
+                    editing = null
+                    null
+                } else {
+                    error
+                }
             }
         )
     }
