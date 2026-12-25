@@ -50,7 +50,7 @@ jobs:
             cd /tmp/qemu-src || exit 12
             git sparse-checkout set include qapi scripts || exit 13
             git sparse-checkout reapply || exit 13
-            ls include/system/system.h include/qemu/main-loop.h include/ui/console.h || exit 13
+            ls include/sysemu/sysemu.h include/qemu/main-loop.h include/ui/console.h || exit 13
             mkdir -p /tmp/qemu-gen/qapi /tmp/qemu-gen/qemu || exit 14
             ls -la scripts/qapi-gen.py scripts/qapi/ qapi/ui.json || exit 14
             python --version || exit 14

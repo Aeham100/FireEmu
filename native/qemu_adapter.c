@@ -24,7 +24,7 @@
  *   - Snapshot/save-state are not wired yet (reported unsupported).
  *
  * Every QEMU entry point used here was verified against upstream QEMU
- * headers (system/system.h, system/runstate.h, system/replay.h,
+ * 9.0.2 headers (sysemu/sysemu.h, sysemu/runstate.h, sysemu/replay.h,
  * qemu/main-loop.h, ui/console.h, ui/surface.h, ui/input.h).
  */
 
@@ -38,9 +38,9 @@
 
 #include "fireemu_qemu.h"
 
-#include "system/system.h"
-#include "system/runstate.h"
-#include "system/replay.h"
+#include "sysemu/sysemu.h"
+#include "sysemu/runstate.h"
+#include "sysemu/replay.h"
 #include "qemu/main-loop.h"
 #include "qemu/version.h"
 #include "ui/console.h"
