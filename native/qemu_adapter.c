@@ -382,15 +382,15 @@ typedef struct {
 static void *engine_loop_thread(void *opaque)
 {
     EngineConfig *cfg = opaque;
-    replay_mutex_lock();
-    bql_lock();
+    /* QEMU 9.0: qemu_init does not return holding the BQL/replay mutex,
+     * and qemu_main_loop manages the BQL internally (released while
+     * polling events). Mirror upstream main.c: run the loop, then clean
+     * up — no manual lock juggling. */
     int status = qemu_main_loop();
     if (fe_console) {
         unregister_displaychangelistener(&fe_dcl);
     }
     qemu_cleanup(status);
-    bql_unlock();
-    replay_mutex_unlock();
 
     for (int i = 0; i < cfg->argc; i++) {
         g_free(cfg->argv[i]);
@@ -408,18 +408,19 @@ static void *engine_init_thread(void *opaque)
     EngineConfig *cfg = opaque;
     qemu_init(cfg->argc, cfg->argv);
 
-    /* qemu_init returns holding the BQL + replay mutex (upstream main.c).
-     * Register the display listener now, while we still hold them. */
+    /* Register the display listener before the main loop starts (the
+     * loop thread is only spawned below, so no concurrency yet). In
+     * QEMU 9.0 qemu_init does not return holding the BQL; take it
+     * explicitly around the registration for good measure. */
     fe_console = qemu_console_lookup_by_index(0);
     if (fe_console) {
         memset(&fe_dcl, 0, sizeof(fe_dcl));
         fe_dcl.ops = &fe_dcl_ops;
         fe_dcl.con = fe_console;
+        bql_lock();
         register_displaychangelistener(&fe_dcl);
+        bql_unlock();
     }
-
-    bql_unlock();
-    replay_mutex_unlock();
 
     /* QEMU consumed kernel/ramdisk files during init; remove temps. */
     if (cfg->split.kernel_path) {
