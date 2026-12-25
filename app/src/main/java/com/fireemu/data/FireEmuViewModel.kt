@@ -12,7 +12,12 @@ import com.fireemu.core.emu.EmulatorState
 import com.fireemu.core.emu.NativeCoreBridge
 import com.fireemu.core.emu.UnavailableBackend
 import com.fireemu.core.firmware.BackendCapabilities
+import com.fireemu.core.firmware.CheckItem
+import com.fireemu.core.firmware.CheckSeverity
 import com.fireemu.core.firmware.CompatibilityChecker
+import com.fireemu.core.firmware.CompatibilityOverall
+import com.fireemu.core.firmware.FirmwareSet
+import com.fireemu.core.firmware.FirmwareSetResolver
 import com.fireemu.core.firmware.CompatibilityVerdict
 import com.fireemu.core.firmware.FxOsAppAnalyzer
 import com.fireemu.core.hardware.VirtualHardwareCatalog
@@ -39,6 +44,7 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
     private val appContext = application.applicationContext
 
     private val firmwareRepository = FirmwareRepository(appContext)
+    private val firmwareSetRepository = FirmwareSetRepository(appContext)
     private val appRepository = AppRepository(appContext)
     private val deviceRepository = DeviceRepository(appContext)
     private val preferencesRepository = PreferencesRepository(appContext)
@@ -50,6 +56,9 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
 
     private val _firmware = MutableStateFlow<List<FirmwareRecord>>(emptyList())
     val firmware: StateFlow<List<FirmwareRecord>> = _firmware.asStateFlow()
+
+    private val _firmwareSets = MutableStateFlow<List<FirmwareSet>>(emptyList())
+    val firmwareSets: StateFlow<List<FirmwareSet>> = _firmwareSets.asStateFlow()
 
     private val _fxosApps = MutableStateFlow<List<FxOsAppRecord>>(emptyList())
     val fxosApps: StateFlow<List<FxOsAppRecord>> = _fxosApps.asStateFlow()
@@ -110,6 +119,7 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
             _selectedDeviceId.value = deviceState.selectedDeviceId
             _firmware.value = firmwareRepository.listRecords()
             _fxosApps.value = appRepository.listRecords()
+            _firmwareSets.value = firmwareSetRepository.list()
             appendLog(
                 "storage",
                 "Loaded ${_firmware.value.size} firmware record(s), ${_fxosApps.value.size} app package(s), ${deviceState.devices.size} device(s)."
@@ -209,6 +219,82 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
         CompatibilityChecker.check(listOf(record.report), selectedDevice, _backendCaps.value)
 
     fun appCompatibilityFor(record: FxOsAppRecord) = FxOsAppAnalyzer.check(record.report)
+
+    // ------------------------------------------------------------- boot sets
+
+    fun suggestedSets(): List<FirmwareSetResolver.SuggestedSet> =
+        FirmwareSetResolver.suggestSets(_firmware.value.map { it.report })
+
+    fun createFirmwareSet(name: String, recordIds: List<String>) {
+        if (recordIds.isEmpty()) return
+        val id = firmwareSetRepository.deterministicId(recordIds)
+        if (_firmwareSets.value.any { it.id == id }) {
+            showMessage("That boot set already exists.")
+            return
+        }
+        val set = FirmwareSet(
+            id = id,
+            name = name,
+            recordIds = recordIds,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        _firmwareSets.value = listOf(set) + _firmwareSets.value
+        persistSets()
+        appendLog("firmware", "Created boot set '$name' (${recordIds.size} file(s)).")
+        showMessage("Boot set saved: $name")
+    }
+
+    fun deleteFirmwareSet(id: String) {
+        val target = _firmwareSets.value.firstOrNull { it.id == id } ?: return
+        _firmwareSets.value = _firmwareSets.value.filter { it.id != id }
+        persistSets()
+        appendLog("firmware", "Deleted boot set '${target.name}' (firmware files kept).")
+        showMessage("Boot set deleted.")
+    }
+
+    fun setRecords(set: FirmwareSet): List<FirmwareRecord> =
+        set.recordIds.mapNotNull { id -> _firmware.value.firstOrNull { it.id == id } }
+
+    fun compatibilityForSet(set: FirmwareSet): CompatibilityVerdict {
+        val records = setRecords(set)
+        if (records.size != set.recordIds.size) {
+            return CompatibilityVerdict(
+                items = listOf(
+                    CheckItem(
+                        "FW-SET-MISSING",
+                        CheckSeverity.ERROR,
+                        "Boot set '${set.name}' references ${set.recordIds.size - records.size} firmware file(s) that are no longer stored. Re-import them or delete the set."
+                    )
+                ),
+                overall = CompatibilityOverall.BLOCKED
+            )
+        }
+        return CompatibilityChecker.check(records.map { it.report }, selectedDevice, _backendCaps.value)
+    }
+
+    fun exportExpandedSparse(record: FirmwareRecord, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val result = firmwareRepository.exportExpandedSparse(record, uri)
+                appendLog(
+                    "firmware",
+                    "Expanded sparse image ${record.originalName} -> ${result.expandedSizeBytes} bytes " +
+                        "(${result.totalChunks} chunks: ${result.rawChunks} raw, ${result.fillChunks} fill, " +
+                        "${result.dontCareChunks} dont-care, ${result.crcChunksVerified} CRC verified)."
+                )
+                showMessage("Expanded image exported (${formatBytes(result.expandedSizeBytes)}).")
+            } catch (e: Exception) {
+                appendLog("firmware", "Sparse expansion failed: ${e.message}", isError = true)
+                showMessage("Expansion failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun persistSets() {
+        viewModelScope.launch(Dispatchers.IO) {
+            firmwareSetRepository.save(_firmwareSets.value)
+        }
+    }
 
     // ------------------------------------------------------------------ apps
 
@@ -359,6 +445,25 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
         val config = buildConfig(record)
         lastConfig = config
         activeFirmware = record
+        launchStart(config)
+    }
+
+    fun startGuestSet(set: FirmwareSet) {
+        val records = setRecords(set)
+        if (records.size != set.recordIds.size || records.isEmpty()) {
+            appendLog("emulator", "Cannot start boot set '${set.name}': member firmware is missing.", isError = true)
+            showMessage("Boot set is incomplete — a member firmware file is missing from storage.")
+            return
+        }
+        val codename = records.firstOrNull { it.report.detectedDeviceCodename != null }?.report?.detectedDeviceCodename
+        val config = buildConfigFiles(records.map { it.storedFile }, codename)
+        lastConfig = config
+        activeFirmware = null
+        appendLog("emulator", "Starting boot set '${set.name}' with ${records.size} artefact(s).")
+        launchStart(config)
+    }
+
+    private fun launchStart(config: EmulatorConfig) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = controller.start(config)
             appendBackendResult("start", result)
@@ -459,15 +564,19 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
 
     fun activeFirmwareRecord(): FirmwareRecord? = activeFirmware
 
-    private fun buildConfig(record: FirmwareRecord): EmulatorConfig {
+    private fun buildConfig(record: FirmwareRecord): EmulatorConfig =
+        buildConfigFiles(listOf(record.storedFile), record.report.detectedDeviceCodename)
+
+    private fun buildConfigFiles(files: List<File>, codenameHint: String?): EmulatorConfig {
         val profile = selectedDevice
-        val machine = when (record.report.detectedDeviceCodename) {
-            "emulator" -> "goldfish"
-            else -> record.report.detectedDeviceCodename ?: "goldfish"
+        val machine = if (codenameHint.isNullOrBlank() || codenameHint == "emulator") {
+            "goldfish"
+        } else {
+            codenameHint
         }
         return EmulatorConfig(
             profile = profile,
-            firmwareFiles = listOf(record.storedFile),
+            firmwareFiles = files,
             sdcardDir = deviceSdcardDir(profile.id),
             userdataDir = deviceUserdataDir(profile.id),
             machine = machine

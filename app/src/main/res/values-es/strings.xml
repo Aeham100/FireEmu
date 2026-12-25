@@ -157,4 +157,11 @@
     <string name="status_needs_attention">Necesita atención</string>
     <string name="status_boot_verified">Arranque verificado</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">Exportar imagen expandida (sin sparse)</string>
+    <string name="firmware_sets_title">Conjuntos de arranque</string>
+    <string name="firmware_set_create">Guardar como conjunto de arranque</string>
+    <string name="firmware_set_complete">Completo (arranque + sistema)</string>
+    <string name="firmware_set_missing">Falta: %1$s</string>
+    <string name="firmware_set_delete_confirm">¿Eliminar este conjunto de arranque? Los archivos de firmware no se eliminarán.</string>
+    <string name="firmware_set_files">%1$d archivo(s)</string>
 </resources>

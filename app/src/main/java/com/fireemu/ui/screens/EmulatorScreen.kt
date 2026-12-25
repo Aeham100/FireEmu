@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fireemu.R
 import com.fireemu.core.emu.EmulatorState
+import com.fireemu.core.firmware.FirmwareSet
 import com.fireemu.data.FirmwareRecord
 import com.fireemu.data.FireEmuViewModel
 import com.fireemu.data.formatBytes
@@ -62,9 +63,18 @@ import kotlinx.coroutines.delay
 @Composable
 fun EmulatorScreen(
     viewModel: FireEmuViewModel,
-    record: FirmwareRecord,
+    record: FirmwareRecord?,
+    set: FirmwareSet?,
     onBack: () -> Unit
 ) {
+    val displayName = set?.name ?: record?.originalName ?: ""
+    fun startRequested() {
+        if (record != null) {
+            viewModel.startGuest(record)
+        } else if (set != null) {
+            viewModel.startGuestSet(set)
+        }
+    }
     val state by viewModel.emulatorState.collectAsState()
     val caps by viewModel.backendCaps.collectAsState()
     val fps by viewModel.fps.collectAsState()
@@ -109,7 +119,7 @@ fun EmulatorScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${record.originalName} · ${selectedDevice.name}",
+                        text = "$displayName · ${selectedDevice.name}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -186,7 +196,7 @@ fun EmulatorScreen(
                 when (state) {
                     EmulatorState.STOPPED, EmulatorState.FAILED -> {
                         Button(
-                            onClick = { viewModel.startGuest(record) },
+                            onClick = { startRequested() },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -257,7 +267,11 @@ fun EmulatorScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${formatBytes(record.report.sizeBytes)} · ${record.report.kind.name}",
+                        text = record?.let {
+                            "${formatBytes(it.report.sizeBytes)} · ${it.report.kind.name}"
+                        } ?: set?.let {
+                            stringResource(R.string.firmware_set_files, it.recordIds.size)
+                        } ?: "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

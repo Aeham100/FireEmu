@@ -10,6 +10,7 @@ import com.fireemu.core.firmware.FirmwareKind
 import com.fireemu.core.firmware.FirmwareReport
 import com.fireemu.core.firmware.FxOsVersionGuess
 import com.fireemu.core.firmware.SparseImageInfo
+import com.fireemu.core.firmware.SparseImageExpander
 import com.fireemu.core.firmware.ZipEntryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -241,7 +242,24 @@ class FirmwareRepository(private val context: Context) {
         } ?: throw IllegalStateException("Could not open the export destination.")
     }
 
-    /** Exports firmware + verification sidecar as one FireEmu backup ZIP. */
+    /**
+     * Streams the expanded form of a sparse firmware image to [uri]
+     * (the raw on-disk form fastboot/QEMU tooling consumes). CRC32
+     * chunks, when present, are verified during expansion.
+     */
+    suspend fun exportExpandedSparse(record: FirmwareRecord, uri: Uri): SparseImageExpander.ExpansionResult =
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Could not open the export destination.")
+            output.use { out ->
+                FileInputStream(record.storedFile).use { input ->
+                    val result = SparseImageExpander.expand(input, out)
+                    out.flush()
+                    result
+                }
+            }
+        }
+
     suspend fun exportBackupTo(record: FirmwareRecord, uri: Uri) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(uri)?.use { raw ->
             ZipOutputStream(raw).use { zip ->

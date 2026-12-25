@@ -157,4 +157,11 @@
     <string name="status_needs_attention">Aufmerksamkeit nötig</string>
     <string name="status_boot_verified">Boot-verifiziert</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">Expandiertes Image exportieren (Sparse entfernt)</string>
+    <string name="firmware_sets_title">Start-Sets</string>
+    <string name="firmware_set_create">Als Start-Set speichern</string>
+    <string name="firmware_set_complete">Vollständig (Boot + System)</string>
+    <string name="firmware_set_missing">Fehlt: %1$s</string>
+    <string name="firmware_set_delete_confirm">Dieses Start-Set löschen? Die Firmware-Dateien bleiben erhalten.</string>
+    <string name="firmware_set_files">%1$d Datei(en)</string>
 </resources>

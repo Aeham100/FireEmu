@@ -27,9 +27,19 @@ jobs:
 
       - name: Install SDK packages (platform 35, build-tools, NDK, CMake)
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" \
-                     "ndk;27.1.11616901" "cmake;3.22.1"
+          set -x
+          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          export ANDROID_HOME="$SDK_ROOT"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/cmdline-tools/bin:$PATH"
+          sdkmanager --sdk_root="$SDK_ROOT" --version
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          sdkmanager --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --sdk_root="$SDK_ROOT" "ndk;27.1.11616901" || \
+            sdkmanager --sdk_root="$SDK_ROOT" "ndk;27.1.11616901"
+          sdkmanager --sdk_root="$SDK_ROOT" "cmake;3.22.1"
+          sdkmanager --sdk_root="$SDK_ROOT" --list_installed | head -30
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6

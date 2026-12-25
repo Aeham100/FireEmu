@@ -157,4 +157,11 @@
     <string name="status_needs_attention">Attention requise</string>
     <string name="status_boot_verified">Démarrage vérifié</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">Exporter l’image expandie (désparsée)</string>
+    <string name="firmware_sets_title">Ensembles de démarrage</string>
+    <string name="firmware_set_create">Enregistrer comme ensemble de démarrage</string>
+    <string name="firmware_set_complete">Complet (démarrage + système)</string>
+    <string name="firmware_set_missing">Manquant : %1$s</string>
+    <string name="firmware_set_delete_confirm">Supprimer cet ensemble de démarrage ? Les fichiers firmware ne seront pas supprimés.</string>
+    <string name="firmware_set_files">%1$d fichier(s)</string>
 </resources>

@@ -40,10 +40,16 @@ import com.fireemu.ui.screens.SettingsScreen
 
 enum class Dest { HOME, DEVICES, FIRMWARE, APPS, SETTINGS, HARDWARE, FILES, LOGS, ABOUT, EMULATOR }
 
+/** What the emulator screen should run: one firmware record, or a boot set. */
+private sealed interface EmulatorTarget {
+    data class Single(val firmwareId: String) : EmulatorTarget
+    data class BootSet(val setId: String) : EmulatorTarget
+}
+
 @Composable
 fun FireEmuRoot(viewModel: FireEmuViewModel) {
     var dest by remember { mutableStateOf(Dest.HOME) }
-    var emulatorFirmwareId by remember { mutableStateOf<String?>(null) }
+    var emulatorTarget by remember { mutableStateOf<EmulatorTarget?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -58,7 +64,11 @@ fun FireEmuRoot(viewModel: FireEmuViewModel) {
 
     val navigate: (Dest) -> Unit = { dest = it }
     val openEmulator: (String) -> Unit = { firmwareId ->
-        emulatorFirmwareId = firmwareId
+        emulatorTarget = EmulatorTarget.Single(firmwareId)
+        dest = Dest.EMULATOR
+    }
+    val openEmulatorSet: (String) -> Unit = { setId ->
+        emulatorTarget = EmulatorTarget.BootSet(setId)
         dest = Dest.EMULATOR
     }
 
@@ -105,7 +115,11 @@ fun FireEmuRoot(viewModel: FireEmuViewModel) {
             when (dest) {
                 Dest.HOME -> HomeScreen(viewModel = viewModel, navigate = navigate)
                 Dest.DEVICES -> DevicesScreen(viewModel = viewModel)
-                Dest.FIRMWARE -> FirmwareScreen(viewModel = viewModel, openEmulator = openEmulator)
+                Dest.FIRMWARE -> FirmwareScreen(
+                    viewModel = viewModel,
+                    openEmulator = openEmulator,
+                    openEmulatorSet = openEmulatorSet
+                )
                 Dest.APPS -> AppsScreen(viewModel = viewModel)
                 Dest.SETTINGS -> SettingsScreen(
                     viewModel = viewModel,
@@ -117,11 +131,16 @@ fun FireEmuRoot(viewModel: FireEmuViewModel) {
                 Dest.ABOUT -> AboutScreen()
                 Dest.EMULATOR -> {
                     val firmware by viewModel.firmware.collectAsState()
-                    val record = firmware.firstOrNull { it.id == emulatorFirmwareId }
-                    if (record != null) {
+                    val sets by viewModel.firmwareSets.collectAsState()
+                    val record = (emulatorTarget as? EmulatorTarget.Single)
+                        ?.let { target -> firmware.firstOrNull { it.id == target.firmwareId } }
+                    val bootSet = (emulatorTarget as? EmulatorTarget.BootSet)
+                        ?.let { target -> sets.firstOrNull { it.id == target.setId } }
+                    if (record != null || bootSet != null) {
                         EmulatorScreen(
                             viewModel = viewModel,
                             record = record,
+                            set = bootSet,
                             onBack = { dest = Dest.HOME }
                         )
                     } else {

@@ -157,4 +157,11 @@
     <string name="status_needs_attention">يحتاج إلى انتباه</string>
     <string name="status_boot_verified">تم التحقق من الإقلاع</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">تصدير الصورة الموسعة (بدون sparse)</string>
+    <string name="firmware_sets_title">مجموعات الإقلاع</string>
+    <string name="firmware_set_create">حفظ كمجموعة إقلاع</string>
+    <string name="firmware_set_complete">مكتمل (إقلاع + نظام)</string>
+    <string name="firmware_set_missing">مفقود: %1$s</string>
+    <string name="firmware_set_delete_confirm">حذف مجموعة الإقلاع هذه؟ لن تُحذف ملفات البرنامج الثابت نفسها.</string>
+    <string name="firmware_set_files">%1$d ملف(ملفات)</string>
 </resources>

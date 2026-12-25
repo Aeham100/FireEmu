@@ -157,4 +157,11 @@
     <string name="status_needs_attention">Precisa de atenção</string>
     <string name="status_boot_verified">Boot verificado</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">Exportar imagem expandida (sem sparse)</string>
+    <string name="firmware_sets_title">Conjuntos de boot</string>
+    <string name="firmware_set_create">Salvar como conjunto de boot</string>
+    <string name="firmware_set_complete">Completo (boot + sistema)</string>
+    <string name="firmware_set_missing">Faltando: %1$s</string>
+    <string name="firmware_set_delete_confirm">Excluir este conjunto de boot? Os arquivos de firmware não serão excluídos.</string>
+    <string name="firmware_set_files">%1$d arquivo(s)</string>
 </resources>

@@ -187,4 +187,11 @@
     <string name="status_needs_attention">Needs attention</string>
     <string name="status_boot_verified">Boot-verified</string>
     <string name="bytes_format">%1$s</string>
+    <string name="firmware_expand_sparse">Export expanded (unsparsed) image</string>
+    <string name="firmware_sets_title">Boot sets</string>
+    <string name="firmware_set_create">Save as boot set</string>
+    <string name="firmware_set_complete">Complete (boot + system)</string>
+    <string name="firmware_set_missing">Missing: %1$s</string>
+    <string name="firmware_set_delete_confirm">Delete this boot set? The firmware files themselves will not be deleted.</string>
+    <string name="firmware_set_files">%1$d file(s)</string>
 </resources>

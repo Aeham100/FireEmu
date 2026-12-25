@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import com.fireemu.R
 import com.fireemu.core.firmware.CheckSeverity
 import com.fireemu.core.firmware.CompatibilityOverall
+import com.fireemu.core.firmware.FirmwareKind
+import com.fireemu.core.firmware.FirmwareSet
+import com.fireemu.core.firmware.FirmwareSetResolver
 import com.fireemu.core.firmware.FxOsVersions
 import com.fireemu.data.FirmwareRecord
 import com.fireemu.data.FireEmuViewModel
@@ -54,11 +57,20 @@ import com.fireemu.ui.components.overallContainerColor
 import com.fireemu.ui.components.overallLabel
 
 @Composable
-fun FirmwareScreen(viewModel: FireEmuViewModel, openEmulator: (String) -> Unit) {
+fun FirmwareScreen(
+    viewModel: FireEmuViewModel,
+    openEmulator: (String) -> Unit,
+    openEmulatorSet: (String) -> Unit
+) {
     val firmware by viewModel.firmware.collectAsState()
+    val sets by viewModel.firmwareSets.collectAsState()
     val busy by viewModel.importBusy.collectAsState()
     val progress by viewModel.importProgress.collectAsState()
+    val selectedDeviceId by viewModel.selectedDeviceId.collectAsState()
+    val caps by viewModel.backendCaps.collectAsState()
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var deleteSetTarget by remember { mutableStateOf<FirmwareSet?>(null) }
+    val suggestions = remember(firmware) { viewModel.suggestedSets() }
 
     val selected = firmware.firstOrNull { it.id == selectedId }
     if (selected != null) {
@@ -121,6 +133,117 @@ fun FirmwareScreen(viewModel: FireEmuViewModel, openEmulator: (String) -> Unit) 
             )
         }
 
+        if (sets.isNotEmpty() || suggestions.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.firmware_sets_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        items(sets, key = { "set-" + it.id }) { set ->
+            val verdict = remember(set.id, selectedDeviceId, caps.coreLinked, caps.libraryLoaded) {
+                viewModel.compatibilityForSet(set)
+            }
+            val missing = FirmwareSetResolver.missingPieces(viewModel.setRecords(set).map { it.report })
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = set.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusChip(
+                            text = overallLabel(verdict.overall),
+                            containerColor = overallContainerColor(verdict.overall)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.firmware_set_files, set.recordIds.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (missing.isEmpty()) {
+                            stringResource(R.string.firmware_set_complete)
+                        } else {
+                            stringResource(R.string.firmware_set_missing, missing.joinToString(", "))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { openEmulatorSet(set.id) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.firmware_run))
+                        }
+                        OutlinedButton(
+                            onClick = { deleteSetTarget = set },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.action_delete)) }
+                    }
+                }
+            }
+        }
+
+        items(suggestions, key = { "sugg-" + it.name }) { suggestion ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = suggestion.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.firmware_set_files, suggestion.reports.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (suggestion.missingPieces.isEmpty()) {
+                            stringResource(R.string.firmware_set_complete)
+                        } else {
+                            stringResource(R.string.firmware_set_missing, suggestion.missingPieces.joinToString(", "))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.createFirmwareSet(
+                                suggestion.name,
+                                suggestion.reports.map { it.sha256Hex }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.firmware_set_create)) }
+                }
+            }
+        }
+
         if (firmware.isEmpty()) {
             item {
                 EmptyState(text = stringResource(R.string.firmware_empty))
@@ -131,6 +254,19 @@ fun FirmwareScreen(viewModel: FireEmuViewModel, openEmulator: (String) -> Unit) 
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    deleteSetTarget?.let { set ->
+        ConfirmDialog(
+            title = stringResource(R.string.action_delete),
+            text = stringResource(R.string.firmware_set_delete_confirm),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                viewModel.deleteFirmwareSet(set.id)
+                deleteSetTarget = null
+            },
+            onDismiss = { deleteSetTarget = null }
+        )
     }
 }
 
@@ -210,6 +346,11 @@ private fun FirmwareDetail(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) viewModel.backupFirmware(record, uri)
+    }
+    val expandLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) viewModel.exportExpandedSparse(record, uri)
     }
 
     LazyColumn(
@@ -441,6 +582,12 @@ private fun FirmwareDetail(
                         onClick = { backupLauncher.launch(record.originalName + ".fireemu-backup.zip") },
                         modifier = Modifier.weight(1f)
                     ) { Text(stringResource(R.string.action_backup)) }
+                }
+                if (report.kind == FirmwareKind.SPARSE_IMAGE) {
+                    OutlinedButton(
+                        onClick = { expandLauncher.launch(record.originalName) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.firmware_expand_sparse)) }
                 }
                 OutlinedButton(
                     onClick = { showDeleteConfirm = true },
