@@ -186,11 +186,21 @@ jobs:
           SPID=$!
           wait $SPID
           CODE=$?
+          if [ $CODE -ne 0 ]; then
+            grep '^STACKOFF' /tmp/adapter-smoke.log > /tmp/stackoffs.txt 2>/dev/null || true
+            EXEO=$(grep 'map=exe' /tmp/stackoffs.txt | sed -E 's/.* off=0x([0-9a-f]+).*/0x\1/' | head -14 | tr '\n' ' ')
+            LIBCO=$(grep 'map=libc' /tmp/stackoffs.txt | sed -E 's/.* off=0x([0-9a-f]+).*/0x\1/' | head -6 | tr '\n' ' ')
+            LIBCP=$(ldd ./adapter_smoke 2>/dev/null | awk '/libc\.so/{print $3; exit}')
+            {
+              [ -n "$EXEO" ] && addr2line -e ./adapter_smoke -f -C $EXEO
+              { [ -n "$LIBCO" ] && [ -n "$LIBCP" ]; } && addr2line -e "$LIBCP" -f $LIBCO
+            } > /tmp/addr2line.txt 2>/dev/null || true
+          fi
           cat /tmp/adapter-smoke.log
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep -E 'PROCSTATE|BTTARGET' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-650) || STACK: $(grep -A16 'BTTARGET' /tmp/adapter-smoke.log | tail -17 | tr '\n' '|' | cut -c1-900) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep -E 'PROCSTATE|BTTARGET' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-650) || STACK: $(tr '\n' '|' < /tmp/addr2line.txt 2>/dev/null | cut -c1-900) || OFFS: $(head -c 400 /tmp/stackoffs.txt 2>/dev/null | tr '\n' '|' | cut -c1-400) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."

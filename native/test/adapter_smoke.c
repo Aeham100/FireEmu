@@ -20,6 +20,7 @@
 
 #include <dirent.h>
 #include <execinfo.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/syscall.h>
 #include <errno.h>
@@ -95,33 +96,8 @@ static bool wait_for_marker(const char *path, const char *needle, int seconds)
     }
 }
 
-/* Signal-handler stack dump: runs ON the thread signalled via tgkill()
- * and writes its frames to fd 2. Used to inspect the stalled init
- * thread; backtrace_symbols_fd avoids malloc (async-signal-safe). */
-static void bt_handler(int sig)
-{
-    (void)sig;
-    void *frames[48];
-    int n = backtrace(frames, 48);
-    backtrace_symbols_fd(frames, n, 2);
-    const char msg[] = "BTEND\n";
-    ssize_t ignored = write(STDERR_FILENO, msg, sizeof(msg) - 1);
-    (void)ignored;
-}
-
-static void bt_install(void)
-{
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = bt_handler;
-    sa.sa_flags = 0; /* no SA_RESTART: interrupted sleeps return EINTR */
-    sigemptyset(&sa.sa_mask);
-    sigaction(SIGUSR1, &sa, NULL);
-}
-
 int main(int argc, char **argv)
 {
-    bt_install();
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
         return 2;
@@ -206,16 +182,76 @@ int main(int argc, char **argv)
                 }
                 printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
                        sample, e->d_name, comm, state, utime, stime, syscall_buf);
-                /* Ask the sleeping thread to dump its own stack to fd 2. */
+                /* SIGSTOP the sleeping thread (unblockable), then scan
+                 * its stack from inside our own address space: qwords
+                 * pointing into exe/libc mappings are candidate return
+                 * addresses; the workflow resolves them via addr2line
+                 * (the binary only exists in CI). */
                 if (sample == 0 && state == 'S') {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
-                        printf("BTTARGET tid=%ld comm=%s state=%c - asking for stack\n",
-                               tid, comm, state);
+                        unsigned long sp = 0, pc = 0;
+                        char spath[512];
+                        snprintf(spath, sizeof(spath),
+                                 "/proc/self/task/%s/syscall", e->d_name);
+                        FILE *sf = fopen(spath, "r");
+                        if (sf) {
+                            char sbuf[256];
+                            if (fgets(sbuf, sizeof(sbuf), sf)) {
+                                sscanf(sbuf, "%*s %*s %*s %*s %*s %*s %*s %lx %lx",
+                                       &sp, &pc);
+                            }
+                            fclose(sf);
+                        }
+                        printf("STACKSCAN tid=%ld comm=%s sp=0x%lx pc=0x%lx\n",
+                               tid, comm, sp, pc);
                         fflush(stdout);
-                        syscall(SYS_tgkill, getpid(), (int)tid, SIGUSR1);
-                        struct timespec nap = { .tv_sec = 0, .tv_nsec = 200000000L };
+                        syscall(SYS_tgkill, getpid(), (int)tid, SIGSTOP);
+                        struct timespec nap = { .tv_sec = 0, .tv_nsec = 100000000L };
                         nanosleep(&nap, NULL);
+                        if (sp) {
+                            unsigned long mstart[64], mend[64], moff[64];
+                            char mtag[64][8];
+                            int nmap = 0;
+                            FILE *mf = fopen("/proc/self/maps", "r");
+                            if (mf) {
+                                char mline[1024];
+                                while (fgets(mline, sizeof(mline), mf) && nmap < 64) {
+                                    unsigned long st = 0, en = 0, fo = 0;
+                                    char *path = strchr(mline, '/');
+                                    const char *tag = NULL;
+                                    if (path) {
+                                        if (strstr(path, "adapter_smoke")) tag = "exe";
+                                        else if (strstr(path, "libc.so")) tag = "libc";
+                                    }
+                                    if (!tag) continue;
+                                    if (sscanf(mline, "%lx-%lx %*4s %lx", &st, &en, &fo) != 3) continue;
+                                    mstart[nmap] = st; mend[nmap] = en; moff[nmap] = fo;
+                                    snprintf(mtag[nmap], sizeof(mtag[nmap]), "%s", tag);
+                                    nmap++;
+                                }
+                                fclose(mf);
+                            }
+                            int memfd = open("/proc/self/mem", O_RDONLY);
+                            if (memfd >= 0) {
+                                int printed = 0;
+                                for (unsigned long off = 0; off < 0x3000 && printed < 40; off += 8) {
+                                    unsigned long v = 0;
+                                    if (pread(memfd, &v, 8, (off_t)(sp + off)) != 8) continue;
+                                    for (int m = 0; m < nmap; m++) {
+                                        if (v >= mstart[m] && v < mend[m]) {
+                                            printf("STACKOFF tid=%ld map=%s off=0x%lx depth=%lu\n",
+                                                   tid, mtag[m], moff[m] + (v - mstart[m]), off / 8);
+                                            printed++;
+                                            break;
+                                        }
+                                    }
+                                }
+                                close(memfd);
+                            }
+                        }
+                        syscall(SYS_tgkill, getpid(), (int)tid, SIGCONT);
+                        fflush(stdout);
                     }
                 }
             }
