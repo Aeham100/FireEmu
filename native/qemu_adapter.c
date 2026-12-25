@@ -386,7 +386,7 @@ static void *engine_loop_thread(void *opaque)
     bql_lock();
     int status = qemu_main_loop();
     if (fe_console) {
-        qemu_console_unregister_listener(&fe_dcl);
+        unregister_displaychangelistener(&fe_dcl);
     }
     qemu_cleanup(status);
     bql_unlock();
@@ -415,7 +415,7 @@ static void *engine_init_thread(void *opaque)
         memset(&fe_dcl, 0, sizeof(fe_dcl));
         fe_dcl.ops = &fe_dcl_ops;
         fe_dcl.con = fe_console;
-        qemu_console_register_listener(fe_console, &fe_dcl, &fe_dcl_ops);
+        register_displaychangelistener(&fe_dcl);
     }
 
     bql_unlock();
@@ -750,7 +750,7 @@ bool fireemu_qemu_stop(void)
     pthread_mutex_unlock(&fe_lock);
 
     bql_lock();
-    qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_SYSTEM_SHUTDOWN);
+    qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_QUIT);
     bql_unlock();
 
     struct timespec deadline;
@@ -833,19 +833,13 @@ bool fireemu_qemu_send_pointer(int xAbs, int yAbs, bool down)
     if (yAbs > 0x7FFF) yAbs = 0x7FFF;
 
     bql_lock();
-    QemuInputEvent evt;
-    memset(&evt, 0, sizeof(evt));
-    evt.type = INPUT_EVENT_KIND_ABS;
-    evt.abs.axis = INPUT_AXIS_X;
-    evt.abs.value = xAbs;
+    InputMoveEvent abs_x = { .axis = INPUT_AXIS_X, .value = xAbs };
+    InputMoveEvent abs_y = { .axis = INPUT_AXIS_Y, .value = yAbs };
+    InputEvent evt = { .type = INPUT_EVENT_KIND_ABS, .abs = &abs_x };
     qemu_input_event_send(con, &evt);
-    evt.abs.axis = INPUT_AXIS_Y;
-    evt.abs.value = yAbs;
+    evt.abs = &abs_y;
     qemu_input_event_send(con, &evt);
-    evt.type = INPUT_EVENT_KIND_BTN;
-    evt.btn.btn = INPUT_BUTTON_LEFT;
-    evt.btn.down = down;
-    qemu_input_event_send(con, &evt);
+    qemu_input_queue_btn(con, INPUT_BUTTON_LEFT, down);
     qemu_input_event_sync();
     bql_unlock();
     return true;
@@ -862,12 +856,7 @@ bool fireemu_qemu_send_key(int qKeyCode, bool down)
         return false;
     }
     bql_lock();
-    QemuInputEvent evt;
-    memset(&evt, 0, sizeof(evt));
-    evt.type = INPUT_EVENT_KIND_KEY;
-    evt.key.key = (unsigned int)qKeyCode;
-    evt.key.down = down;
-    qemu_input_event_send(con, &evt);
+    qemu_input_event_send_key_qcode(con, (QKeyCode)qKeyCode, down);
     qemu_input_event_sync();
     bql_unlock();
     return true;
