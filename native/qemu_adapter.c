@@ -835,12 +835,10 @@ bool fireemu_qemu_send_pointer(int xAbs, int yAbs, bool down)
     bql_lock();
     /* QEMU 9.0 QAPI unions box payloads in *Wrapper structs. */
     InputMoveEvent move_x = { .axis = INPUT_AXIS_X, .value = xAbs };
-    InputMoveEventWrapper wrap_x = { .data = &move_x };
-    InputEvent evt = { .type = INPUT_EVENT_KIND_ABS, .abs = &wrap_x };
+    InputEvent evt = { .type = INPUT_EVENT_KIND_ABS, .u.abs.data = &move_x };
     qemu_input_event_send(con, &evt);
     InputMoveEvent move_y = { .axis = INPUT_AXIS_Y, .value = yAbs };
-    InputMoveEventWrapper wrap_y = { .data = &move_y };
-    evt.abs = &wrap_y;
+    evt.u.abs.data = &move_y;
     qemu_input_event_send(con, &evt);
     qemu_input_queue_btn(con, INPUT_BUTTON_LEFT, down);
     qemu_input_event_sync();
