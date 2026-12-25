@@ -21,6 +21,7 @@
 #include <dirent.h>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/ptrace.h>
 #include <sys/syscall.h>
@@ -173,9 +174,71 @@ static void bt_install(void)
     sigaction(SIGSEGV, &sa, NULL);
 }
 
+/* Diagnostic watchdog: every 5s print each thread's state/syscall and
+ * ask it for a stack via SIGSEGV. Gives a timeline of the init stall. */
+static void *watchdog_fn(void *arg)
+{
+    (void)arg;
+    for (int round = 0; round < 34; round++) {
+        struct timespec nap = { .tv_sec = 5, .tv_nsec = 0 };
+        nanosleep(&nap, NULL);
+        DIR *d = opendir("/proc/self/task");
+        if (!d) continue;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.') continue;
+            long tid = atol(e->d_name);
+            if (tid == (long)getpid()) continue;
+            if (tid == (long)syscall(SYS_gettid)) continue;
+            char path[512];
+            snprintf(path, sizeof(path), "/proc/self/task/%s/stat", e->d_name);
+            FILE *f = fopen(path, "r");
+            if (!f) continue;
+            char buf[1024];
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            if (!n) continue;
+            buf[n] = '\0';
+            char *rp = strrchr(buf, ')');
+            if (!rp) continue;
+            char state = '?';
+            sscanf(rp + 2, "%c", &state);
+            char sysbuf[64] = "";
+            snprintf(path, sizeof(path), "/proc/self/task/%s/syscall", e->d_name);
+            f = fopen(path, "r");
+            if (f) {
+                char tmp[64];
+                if (fgets(tmp, sizeof(tmp), f)) {
+                    size_t m = strcspn(tmp, " \n");
+                    memcpy(sysbuf, tmp, m);
+                    sysbuf[m] = '\0';
+                }
+                fclose(f);
+            }
+            printf("WD t=%ds tid=%ld state=%c sys=%s\n",
+                   (round + 1) * 5, tid, state, sysbuf);
+            fflush(stdout);
+            if (state == 'R' || state == 'S') {
+                syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
+                struct timespec shortn = { .tv_sec = 0, .tv_nsec = 250000000L };
+                nanosleep(&shortn, NULL);
+            }
+        }
+        closedir(d);
+        fflush(stdout);
+    }
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     bt_install();
+    {
+        pthread_t wd;
+        if (pthread_create(&wd, NULL, watchdog_fn, NULL) == 0) {
+            pthread_detach(wd);
+        }
+    }
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
         return 2;
