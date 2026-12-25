@@ -131,12 +131,28 @@ jobs:
               esac
             done
             echo "DIAG objs=${#OBJS[@]} libs=${#LIBS[@]}"
+            # libqemuutil.a also carries stubs/*.o (fallbacks for tools);
+            # a stub member pulled mid-group collides with the real loose
+            # objects. Rebuild it without stub members.
+            LIBS2=()
+            for l in "${LIBS[@]}"; do
+              case "$l" in
+                *qemuutil*)
+                  b="$(basename "$l")"
+                  rm -rf "$PWD/nostubs/$b.d"; mkdir -p "$PWD/nostubs/$b.d"
+                  (cd "$PWD/nostubs/$b.d" && ar x "$PWD/$l" && rm -f stubs_*.o && ar rcs "$PWD/nostubs/$b" *.o)
+                  LIBS2+=("$PWD/nostubs/$b")
+                  echo "DIAG stubs-filtered: $l"
+                  ;;
+                *) LIBS2+=("$l") ;;
+              esac
+            done
             set -x
             # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
             # drop libraries whose symbols are only referenced by members
             # pulled later (QOM object_* symbols needed by libqemuutil).
             gcc -O1 -g -pthread adapter_smoke.o adapter.o "${OBJS[@]}" \
-              -Wl,--no-as-needed -Wl,--start-group "${LIBS[@]}" -Wl,--end-group \
+              -Wl,--no-as-needed -Wl,--start-group "${LIBS2[@]}" -Wl,--end-group \
               $(pkg-config --libs glib-2.0 gio-unix-2.0 gmodule-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
             set +x
