@@ -22,7 +22,10 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/ptrace.h>
 #include <sys/syscall.h>
+#include <sys/user.h>
+#include <sys/wait.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -94,6 +97,51 @@ static bool wait_for_marker(const char *path, const char *needle, int seconds)
         struct timespec nap = { .tv_sec = 0, .tv_nsec = 200 * 1000 * 1000 };
         nanosleep(&nap, NULL);
     }
+}
+
+/* Print STACKOFF lines for return-address candidates found in the
+ * stack at [sp, sp+0x3000) (same process, target thread quiescent or
+ * ptrace-stopped). */
+static void dump_stack_offs(const char *tidname, unsigned long sp)
+{
+    unsigned long mstart[64], mend[64], moff[64];
+    char mtag[64][8];
+    int nmap = 0;
+    FILE *mf = fopen("/proc/self/maps", "r");
+    if (mf) {
+        char mline[1024];
+        while (fgets(mline, sizeof(mline), mf) && nmap < 64) {
+            unsigned long st = 0, en = 0, fo = 0;
+            char *path = strchr(mline, '/');
+            const char *tag = NULL;
+            if (path) {
+                if (strstr(path, "adapter_smoke")) tag = "exe";
+                else if (strstr(path, "libc.so")) tag = "libc";
+            }
+            if (!tag) continue;
+            if (sscanf(mline, "%lx-%lx %*4s %lx", &st, &en, &fo) != 3) continue;
+            mstart[nmap] = st; mend[nmap] = en; moff[nmap] = fo;
+            snprintf(mtag[nmap], sizeof(mtag[nmap]), "%s", tag);
+            nmap++;
+        }
+        fclose(mf);
+    }
+    int memfd = open("/proc/self/mem", O_RDONLY);
+    if (memfd < 0) return;
+    int printed = 0;
+    for (unsigned long off = 0; off < 0x3000 && printed < 40; off += 8) {
+        unsigned long v = 0;
+        if (pread(memfd, &v, 8, (off_t)(sp + off)) != 8) continue;
+        for (int m = 0; m < nmap; m++) {
+            if (v >= mstart[m] && v < mend[m]) {
+                printf("STACKOFF tid=%s map=%s off=0x%lx depth=%lu\n",
+                       tidname, mtag[m], moff[m] + (v - mstart[m]), off / 8);
+                printed++;
+                break;
+            }
+        }
+    }
+    close(memfd);
 }
 
 int main(int argc, char **argv)
@@ -207,46 +255,34 @@ int main(int argc, char **argv)
                         printf("STACKSCAN tid=%ld comm=%s sp=0x%lx pc=0x%lx\n",
                                tid, comm, sp, pc);
                         fflush(stdout);
-                        if (sp) {
-                            unsigned long mstart[64], mend[64], moff[64];
-                            char mtag[64][8];
-                            int nmap = 0;
-                            FILE *mf = fopen("/proc/self/maps", "r");
-                            if (mf) {
-                                char mline[1024];
-                                while (fgets(mline, sizeof(mline), mf) && nmap < 64) {
-                                    unsigned long st = 0, en = 0, fo = 0;
-                                    char *path = strchr(mline, '/');
-                                    const char *tag = NULL;
-                                    if (path) {
-                                        if (strstr(path, "adapter_smoke")) tag = "exe";
-                                        else if (strstr(path, "libc.so")) tag = "libc";
-                                    }
-                                    if (!tag) continue;
-                                    if (sscanf(mline, "%lx-%lx %*4s %lx", &st, &en, &fo) != 3) continue;
-                                    mstart[nmap] = st; mend[nmap] = en; moff[nmap] = fo;
-                                    snprintf(mtag[nmap], sizeof(mtag[nmap]), "%s", tag);
-                                    nmap++;
+                        if (sp) dump_stack_offs(e->d_name, sp);
+                        fflush(stdout);
+                    }
+                }
+
+                /* Running thread (likely the spinning init thread):
+                 * ptrace-attach (main thread is its ancestor, allowed
+                 * even under ptrace_scope=1), read regs + stack. */
+                if (sample == 0 && state == 'R') {
+                    long tid = atol(e->d_name);
+                    if (tid != (long)syscall(SYS_gettid)) {
+                        if (ptrace(PTRACE_ATTACH, tid, 0, 0) == 0) {
+                            int status = 0;
+                            if (waitpid((pid_t)tid, &status, 0) >= 0) {
+                                struct user_regs_struct regs;
+                                if (ptrace(PTRACE_GETREGS, tid, 0, &regs) == 0) {
+                                    printf("PTRACE tid=%ld comm=%s rip=0x%llx rsp=0x%llx\n",
+                                           tid, comm,
+                                           (unsigned long long)regs.rip,
+                                           (unsigned long long)regs.rsp);
+                                    fflush(stdout);
+                                    dump_stack_offs(e->d_name,
+                                                    (unsigned long)regs.rsp);
                                 }
-                                fclose(mf);
                             }
-                            int memfd = open("/proc/self/mem", O_RDONLY);
-                            if (memfd >= 0) {
-                                int printed = 0;
-                                for (unsigned long off = 0; off < 0x3000 && printed < 40; off += 8) {
-                                    unsigned long v = 0;
-                                    if (pread(memfd, &v, 8, (off_t)(sp + off)) != 8) continue;
-                                    for (int m = 0; m < nmap; m++) {
-                                        if (v >= mstart[m] && v < mend[m]) {
-                                            printf("STACKOFF tid=%ld map=%s off=0x%lx depth=%lu\n",
-                                                   tid, mtag[m], moff[m] + (v - mstart[m]), off / 8);
-                                            printed++;
-                                            break;
-                                        }
-                                    }
-                                }
-                                close(memfd);
-                            }
+                            ptrace(PTRACE_DETACH, tid, 0, 0);
+                        } else {
+                            printf("PTRACEFAIL tid=%ld errno=%d\n", tid, errno);
                         }
                         fflush(stdout);
                     }
