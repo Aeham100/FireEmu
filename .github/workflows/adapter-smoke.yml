@@ -136,9 +136,16 @@ jobs:
             # stub pulled before the real implementation collides with it.
             # Keep the archive intact and move it last in the group so
             # real definitions win and stubs only fill genuine gaps.
+            # .fa archives get --whole-archive: they hold pure-registration
+            # objects (e.g. hw/core vmstate-if type_init) defining no global
+            # symbols; as plain archives ld drops them, QOM registration
+            # never runs, and device creation aborts with
+            # "missing interface 'vmstate-if'". Mirrors upstream's link.
+            FA=()
             LIBS2=()
             for l in "${LIBS[@]}"; do
               case "$l" in
+                *.fa) FA+=("$l") ;;
                 *qemuutil*) ;;
                 *) LIBS2+=("$l") ;;
               esac
@@ -148,11 +155,13 @@ jobs:
                 *qemuutil*) LIBS2+=("$l") ;;
               esac
             done
+            echo "DIAG fa=${#FA[@]} rest=${#LIBS2[@]}: ${FA[*]}" 
             set -x
             # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
             # drop libraries whose symbols are only referenced by members
             # pulled later (QOM object_* symbols needed by libqemuutil).
             gcc -O1 -g -rdynamic -pthread adapter_smoke.o adapter.o "${OBJS[@]}" \
+              -Wl,--whole-archive "${FA[@]}" -Wl,--no-whole-archive \
               -Wl,--no-as-needed -Wl,--start-group "${LIBS2[@]}" -Wl,--end-group \
               $(pkg-config --libs glib-2.0 gio-unix-2.0 gmodule-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
