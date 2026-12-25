@@ -97,38 +97,33 @@ jobs:
             gcc -O1 -g -std=gnu11 $INC $CFLAGS -c native/qemu_adapter.c -o adapter.o || exit 11
             gcc -O1 -g -std=gnu11 -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o adapter_smoke.o || exit 12
             set +x
-            # Diagnostics (kept compact; the failure annotation greps DIAG).
-            echo "DIAG archives=$(find qemu-build -name '*.a' | wc -l)"
-            find qemu-build -name 'object.c.o' | sed 's/^/DIAG objectobj: /'
-            for a in $(find qemu-build -name '*.a'); do
-              nm "$a" 2>/dev/null | grep -q ' T object_class_get_list' \
-                && echo "DIAG provider-object_class_get_list: $a"
-            done
-            # Ground truth archive list: the exact .a inputs of
-            # qemu-system-arm's own link line (paths relative to qemu-build).
-            LINKLINE="$(ninja -C qemu-build -t commands qemu-system-arm 2>/dev/null | tail -1)"
-            ARK="$(echo "$LINKLINE" | grep -oE '[^ ]+\.a' | sort -u | tr '\n' ' ')"
-            echo "DIAG ninja-archives=$(echo $ARK | wc -w)"
-            echo "DIAG ninja-list: $(echo $ARK | cut -c1-400)"
+            # QEMU's meson build may produce .a, .so, or both depending on
+            # default_library; link whatever exists (group + rpath for .so).
+            echo "DIAG archives-a=$(find qemu-build -name '*.a' | wc -l) archives-so=$(find qemu-build -name '*.so' | wc -l)"
+            ls qemu-build/*.a qemu-build/*.so 2>/dev/null | sed 's/^/DIAG rootlib: /'
+            ninja -C qemu-build -t commands qemu-system-arm 2>/dev/null \
+              | grep -m1 -E -- '-o qemu-system-arm' | cut -c1-500 | sed 's/^/DIAG linkline: /'
             set -x
+            ARK="$(find qemu-build \( -name '*.a' -o -name '*.so' \) | sort)"
+            RPATHS="$(find qemu-build -name '*.so' -exec dirname {} \; | sort -u \
+                       | sed "s|^|-Wl,-rpath,$PWD/|" | tr '\n' ' ')"
             # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
-            # drop archives whose symbols are only referenced by members
+            # drop libraries whose symbols are only referenced by members
             # pulled later (QOM object_* symbols needed by libqemuutil).
-            ( cd qemu-build && gcc -O1 -g -pthread \
-                "$OLDPWD/adapter_smoke.o" "$OLDPWD/adapter.o" \
-                -Wl,--no-as-needed -Wl,--start-group $ARK -Wl,--end-group \
-                $(pkg-config --libs glib-2.0 pixman-1) -lz -lfdt -lm -ldl \
-                -o "$OLDPWD/adapter_smoke" ) || LINK_FAILED=1
+            gcc -O1 -g -pthread adapter_smoke.o adapter.o \
+              -Wl,--no-as-needed -Wl,--start-group $ARK -Wl,--end-group \
+              $(pkg-config --libs glib-2.0 pixman-1) -lz -lfdt -lm -ldl $RPATHS \
+              -o adapter_smoke || LINK_FAILED=1
             set +x
             [ -z "$LINK_FAILED" ] || exit 13
           ) > /tmp/adapter-link.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter compile/link failed (exit $CODE): $(grep -E 'DIAG|undefined reference' /tmp/adapter-link.log | head -14 | tr '\n' '|' | cut -c1-1400)"
+            echo "::error::adapter compile/link failed (exit $CODE): $(grep -E 'DIAG|undefined reference' /tmp/adapter-link.log | head -20 | tr '\n' '|' | cut -c1-1600)"
             exit $CODE
           fi
           ls -la adapter_smoke
-          echo "adapter_smoke linked against QEMU archives."
+          echo "adapter_smoke linked against QEMU libraries."
 
       - name: Run adapter boot smoke test
         run: |
