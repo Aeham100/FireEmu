@@ -97,15 +97,27 @@ jobs:
             gcc -O1 -g -std=gnu11 $INC $CFLAGS -c native/qemu_adapter.c -o adapter.o || exit 11
             gcc -O1 -g -std=gnu11 -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o adapter_smoke.o || exit 12
             LIBS="$(find qemu-build -name '*.a' | sort)"
+            # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
+            # drop archives whose symbols are only referenced by members
+            # pulled later from other archives in the group (QOM object_*
+            # symbols needed by libqemuutil members). Diagnostics after the
+            # link attempt show which archive provides a sample symbol.
             gcc -O1 -g -pthread adapter_smoke.o adapter.o \
-              -Wl,--start-group $LIBS -Wl,--end-group \
+              -Wl,--no-as-needed -Wl,--start-group $LIBS -Wl,--end-group \
               $(pkg-config --libs glib-2.0 pixman-1) -lz -lm -ldl \
-              -o adapter_smoke || exit 13
+              -o adapter_smoke || LINK_FAILED=1
+            echo "--- link diagnostics ---"
+            echo "archives: $(find qemu-build -name '*.a' | wc -l)"
+            for a in $(find qemu-build -name '*.a' | sort); do
+              nm "$a" 2>/dev/null | grep -q ' T object_class_get_list' \
+                && echo "object_class_get_list provided by $a"
+            done
+            [ -z "$LINK_FAILED" ] || exit 13
             ls -la adapter_smoke
           ) > /tmp/adapter-link.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter compile/link failed (exit $CODE): $(grep -E 'error:|undefined' /tmp/adapter-link.log | head -10 | tr '\n' '|' | cut -c1-1100)"
+            echo "::error::adapter compile/link failed (exit $CODE): $(tail -c 1100 /tmp/adapter-link.log | tr '\n' '|' | cut -c1-1100)"
             exit $CODE
           fi
           echo "adapter_smoke linked against QEMU archives."
