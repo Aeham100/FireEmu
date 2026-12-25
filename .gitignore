@@ -16,7 +16,6 @@ captures/
 # Native build outputs
 native/qemu-build/
 native/third_party/
-app/src/main/cpp/fireemu_qemu.h
 
 # OS noise
 .DS_Store
