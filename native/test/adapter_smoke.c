@@ -19,6 +19,7 @@
  */
 
 #include <dirent.h>
+#include <execinfo.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -178,6 +179,19 @@ int main(int argc, char **argv)
                 }
                 printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
                        sample, e->d_name, comm, state, utime, stime, syscall_buf);
+                /* Stack of sleeping threads: which QEMU function sleeps. */
+                if (state == 'S') {
+                    void *frames[40];
+                    int nf = backtrace(frames, 40);
+                    char **syms = backtrace_symbols(frames, nf);
+                    if (syms) {
+                        for (int i = 0; i < nf; i++) {
+                            printf("BT tid=%s [%d] %s\n", e->d_name, i, syms[i]);
+                        }
+                        fflush(stdout);
+                        free(syms);
+                    }
+                }
             }
             closedir(d);
             fflush(stdout);
