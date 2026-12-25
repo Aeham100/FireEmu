@@ -176,12 +176,11 @@ jobs:
             > /tmp/adapter-smoke.log 2>&1 &
           SPID=$!
           sleep 20
-          DRIVER_PID=$(pgrep -f 'adapter_smoke' | head -1)
+          DRIVER_PID=$(pgrep -x adapter_smoke | head -1)
           if [ -n "$DRIVER_PID" ]; then
             echo "--- /proc thread states at 20s (driver $DRIVER_PID) ---" >> /tmp/adapter-smoke.log
             for t in /proc/$DRIVER_PID/task/*; do
-              awk -v t=$t '{printf "%s state=%s utime=%s stime=%s\n", t, $3, $14, $15}' $t/stat 2>/dev/null
-              echo "  wchan: $(cat $t/wchan 2>/dev/null)"
+              awk -v d=$t '{n=index($0,") "); s=substr($0,n+2); split(s,a," "); getline w < (d "/wchan"); printf "PROCSTATE %s state=%s utime=%s stime=%s wchan=%s\n", d, a[1], a[12], a[13], w}' $t/stat 2>/dev/null
             done >> /tmp/adapter-smoke.log 2>&1 || true
           fi
           wait $SPID
@@ -190,7 +189,7 @@ jobs:
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(head -c 1100 /tmp/adapter-smoke.log | tr '\n' '|') || PROC: $(grep -A1 'state=' /tmp/adapter-smoke.log | tail -16 | tr '\n' '|' | cut -c1-600)"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep 'PROCSTATE' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-750) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."
