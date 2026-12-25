@@ -124,7 +124,7 @@ jobs:
             # pulled later (QOM object_* symbols needed by libqemuutil).
             gcc -O1 -g -pthread adapter_smoke.o adapter.o \
               -Wl,--no-as-needed -Wl,--start-group "${QREL[@]}" -Wl,--end-group \
-              $(pkg-config --libs glib-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
+              $(pkg-config --libs glib-2.0 gio-unix-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
             set +x
             [ -z "$LINK_FAILED" ] || exit 13
