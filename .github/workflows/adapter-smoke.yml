@@ -131,27 +131,21 @@ jobs:
               esac
             done
             echo "DIAG objs=${#OBJS[@]} libs=${#LIBS[@]}"
-            # libqemuutil.a also carries stubs/*.o (fallbacks for tools);
-            # a stub member pulled mid-group collides with the real loose
-            # objects. Rebuild it without stub members.
+            # libqemuutil.a carries stubs/*.o fallbacks for tools; some
+            # stubs ARE needed by the emulator link (xen, fw_cfg), but a
+            # stub pulled before the real implementation collides with it.
+            # Keep the archive intact and move it last in the group so
+            # real definitions win and stubs only fill genuine gaps.
             LIBS2=()
-            WORK="$PWD"
             for l in "${LIBS[@]}"; do
               case "$l" in
-                *qemuutil*)
-                  b="$(basename "$l")"
-                  d="$WORK/nostubs/$b.d"; rm -rf "$d"; mkdir -p "$d"
-                  # Meson archives are thin: `ar x` refuses them. Rebuild
-                  # member-by-member with `ar p`, skipping stubs/ members.
-                  ar t "$WORK/$l" | grep -v '/stubs_' | grep -v '^stubs_' > "$d/members.txt"
-                  while IFS= read -r m; do
-                    ar p "$WORK/$l" "$m" > "$d/$(basename "$m")"
-                  done < "$d/members.txt"
-                  (cd "$d" && ar rcs "$WORK/nostubs/$b" *.o)
-                  LIBS2+=("$WORK/nostubs/$b")
-                  echo "DIAG stubs-filtered: $l"
-                  ;;
+                *qemuutil*) ;;
                 *) LIBS2+=("$l") ;;
+              esac
+            done
+            for l in "${LIBS[@]}"; do
+              case "$l" in
+                *qemuutil*) LIBS2+=("$l") ;;
               esac
             done
             set -x

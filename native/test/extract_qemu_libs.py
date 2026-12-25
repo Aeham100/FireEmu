@@ -71,14 +71,22 @@ def from_rsp_capture(lines):
 
 
 def from_rspfile_content(lines):
-    for stanza_line in _stanza(lines, r"^build qemu-system-arm:"):
+    rsp_lines = [l for l in lines if "rspfile_content" in l]
+    print("DIAG rspfile_content-lines:", len(rsp_lines))
+    if rsp_lines:
+        print("DIAG rspfile_content-head:", rsp_lines[0].strip()[:250])
+    stanza = list(_stanza(lines, r"^build qemu-system-arm:"))
+    print("DIAG stanza-lines:", len(stanza))
+    if stanza:
+        print("DIAG stanza-head:", " ".join(s.strip() for s in stanza)[:900])
+    for stanza_line in stanza:
         if "rspfile_content" in stanza_line:
             val = stanza_line.split("rspfile_content", 1)[1]
             val = val.split("=", 1)[1] if "=" in val else val
             inputs = _inputs_from_tokens(val.split())
             print(f"DIAG rspfile_content inputs={len(inputs)}")
             return inputs
-    print("DIAG no rspfile_content")
+    print("DIAG no rspfile_content in stanza")
     return []
 
 
