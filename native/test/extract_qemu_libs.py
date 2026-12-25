@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Extract QEMU's own library list for qemu-system-arm from ninja.
+"""Extract QEMU's exact link inputs for qemu-system-arm from its rsp file.
 
-Meson's library output layout (which .a/.so files a build produces, and
-whether the link line uses a response file) varies by version and
-options, so instead of guessing paths we ask ninja for the exact link
-command of the built emulator and pull out its library inputs. The
-smoke workflow then links the adapter against precisely those files,
-in a --start-group, mirroring how the emulator itself was linked.
+Meson's link command for the emulator is a response file
+(`cc ... @qemu-system-arm.rsp`) containing every object file and
+library. Depending on meson version/options the build tree holds .a
+archives, .so files, loose objects, or a mix — but the rsp is always
+ground truth for what the emulator was linked from. The smoke workflow
+links the adapter + driver against exactly those inputs.
 
 Usage: extract_qemu_libs.py <build-dir> <output-list-file>
 Prints DIAG lines (workflow failure annotations grep for them) and
-writes the newline-separated library list (build-dir-relative paths).
+writes the newline-separated input list (.o/.a/.so paths, relative to
+the build dir when they live under it).
 """
 import pathlib
 import re
@@ -18,39 +19,11 @@ import subprocess
 import sys
 
 
-def find_link_line(build: str) -> str:
-    """Return the ninja command line that links qemu-system-arm (or '')."""
-    attempts = []
-
-    def run(args):
-        r = subprocess.run(args, capture_output=True, text=True, check=False)
-        print(f"DIAG ninja {' '.join(args[2:])} rc={r.returncode} "
-              f"out={len(r.stdout)} err={r.stderr.strip()[:160]!r}")
-        return r.stdout
-
-    # 1) Commands for the emulator target only.
-    out = run(["ninja", "-C", build, "-t", "commands", "qemu-system-arm"])
-    cands = [l for l in out.splitlines()
-             if re.search(r" -o qemu-system-arm( |$)", l)]
-    attempts.append(("target", cands))
-
-    # 2) All commands; look for the link line among them.
-    if not cands:
-        out = run(["ninja", "-C", build, "-t", "commands"])
-        pats = [
-            ("out", r" -o qemu-system-arm( |$)"),
-            ("rsp", r"qemu-system-arm.*\.rsp"),
-            ("libs", r" -o .*qemu-system-arm.*\.(a|so)\b"),
-        ]
-        for name, pat in pats:
-            hits = [l for l in out.splitlines() if re.search(pat, l)]
-            attempts.append((f"all-{name}", hits))
-            if hits:
-                cands = hits
-                break
-
-    print("DIAG attempts:", ", ".join(f"{n}={len(h)}" for n, h in attempts))
-    return cands[-1] if cands else ""
+def rsp_candidates(bdir: pathlib.Path):
+    rsps = sorted(bdir.rglob("*.rsp"))
+    # Prefer the emulator's own response file.
+    rsps.sort(key=lambda p: (0 if "qemu-system-arm" in p.name else 1, str(p)))
+    return rsps
 
 
 def main() -> None:
@@ -58,29 +31,41 @@ def main() -> None:
     out_path = sys.argv[2] if len(sys.argv) > 2 else "/tmp/qemu-libs.txt"
     bdir = pathlib.Path(build)
 
-    print("DIAG exe exists:", (bdir / "qemu-system-arm").exists())
-    print("DIAG root entries:", ", ".join(sorted(p.name for p in bdir.iterdir())[:40]))
-    objs = list(bdir.rglob("object*.o"))
-    print("DIAG object-objs:", len(objs), [str(p) for p in objs[:3]])
-    print("DIAG a-files:", len(list(bdir.rglob("*.a"))),
-          "so-files:", len(list(bdir.rglob("*.so"))))
+    inputs = []
 
-    line = find_link_line(build)
-    print("DIAG linkcmd-head:", line[:300])
+    # Preferred source: the emulator link response file.
+    rsps = rsp_candidates(bdir)
+    print("DIAG rsp-files:", [str(p) for p in rsps[:5]])
+    for rp in rsps:
+        if "qemu-system-arm" not in rp.name:
+            continue
+        try:
+            toks = rp.read_text().split()
+        except OSError as e:
+            print(f"DIAG rsp-read-error: {rp}: {e}")
+            continue
+        inputs = [t for t in toks if t.endswith((".o", ".a", ".so"))]
+        print(f"DIAG rsp {rp}: tokens={len(toks)} inputs={len(inputs)}")
+        break
 
-    tokens = []
-    for tok in line.split():
-        if tok.startswith("@"):
-            rp = bdir / tok[1:]
-            print("DIAG rsp:", tok)
-            tokens += rp.read_text().split()
-        else:
-            tokens.append(tok)
+    # Fallback: ninja commands (older meson without rsp link lines).
+    if not inputs:
+        out = subprocess.run(
+            ["ninja", "-C", build, "-t", "commands", "qemu-system-arm"],
+            capture_output=True, text=True, check=False,
+        ).stdout
+        lines = [l for l in out.splitlines()
+                 if re.search(r" -o qemu-system-arm( |$)", l)]
+        print("DIAG fallback linklines:", len(lines))
+        if lines:
+            inputs = [t for t in lines[-1].split()
+                      if t.endswith((".o", ".a", ".so"))]
 
-    libs = [x for x in tokens if x.endswith((".a", ".so"))]
-    print("DIAG libs-count:", len(libs))
-    print("DIAG libs:", " ".join(libs)[:900])
-    pathlib.Path(out_path).write_text("\n".join(libs) + ("\n" if libs else ""))
+    counts = {s: sum(1 for t in inputs if t.endswith(s)) for s in (".o", ".a", ".so")}
+    print("DIAG input-counts:", counts)
+    print("DIAG inputs-head:", " ".join(inputs[:12])[:500])
+    pathlib.Path(out_path).write_text(
+        "\n".join(inputs) + ("\n" if inputs else ""))
 
 
 if __name__ == "__main__":
