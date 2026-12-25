@@ -1,5 +1,7 @@
 # FireEmu — Firefox OS Emulator for Android
 
+[![Android CI](https://github.com/Aeham100/FireEmu/actions/workflows/android.yml/badge.svg)](https://github.com/Aeham100/FireEmu/actions/workflows/android.yml)
+
 FireEmu (`com.fireemu`, version `0.0.0.1`) is an open-source emulator for
 **Firefox OS / Boot to Gecko (B2G)** for Android. Its goal is to run
 genuine Firefox OS system images — the real kernel, Gecko runtime and
@@ -27,6 +29,8 @@ modern Material 3 Expressive host interface.
 | Firmware Manager: SAF import, streaming SHA-256, content-addressed storage, duplicates never overwrite | ✅ Implemented + unit-tested |
 | Firmware detection: ZIP packages, Android boot images (v0–v2), sparse images, ext4, ARM zImage, inner images, `build.prop`/Gecko version identification | ✅ Implemented + unit-tested |
 | Compatibility checker (device-image vs emulator-build rules, backend gating, never claims boot-verified from static analysis) | ✅ Implemented + unit-tested |
+| Sparse-image expansion (streaming RAW/FILL/DONT_CARE, CRC32 chunk verification, no silent overwrite) | ✅ Implemented + unit-tested |
+| Boot sets: grouping separately imported boot/system/userdata parts into one bootable set | ✅ Implemented + unit-tested |
 | FireEmu backup/restore with SHA-256 sidecar verification | ✅ Implemented |
 | My Devices: genuine-hardware presets (Flame, Nexus S, Nexus 4, Galaxy S II, emulator, tablet) + custom profiles with validation | ✅ Implemented + unit-tested |
 | Firefox OS packaged-app import + manifest analysis (web/privileged/certified rules) | ✅ Implemented + unit-tested |
@@ -77,8 +81,8 @@ is not *supported*: support requires a boot test (see COMPATIBILITY.md).
 ## Building
 
 Requirements: JDK 17, Android SDK platform 35 + build-tools 35.0.0,
-NDK 27.1.11616901, CMake 3.22.1 (Android Studio installs these, or use
-`sdkmanager`).
+NDK 27.1.12297006 (r27b), CMake 3.22.1 (Android Studio installs these,
+or use `sdkmanager`).
 
 ```bash
 ./gradlew :app:testDebugUnitTest   # pure-Kotlin core tests (JVM)
@@ -87,7 +91,10 @@ NDK 27.1.11616901, CMake 3.22.1 (Android Studio installs these, or use
 ```
 
 GitHub Actions (`.github/workflows/android.yml`) runs the same commands
-and uploads the debug APK.
+on every push: the unit tests and `assembleDebug` build (including the
+native stub core for arm64-v8a/armeabi-v7a/x86_64), and uploads the
+resulting `fireemu-debug-apk` artifact (~17 MB) to the run page, from
+where it can be downloaded and installed directly.
 
 ### Linking the real emulation core (experimental)
 
