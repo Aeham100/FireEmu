@@ -83,10 +83,26 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Unit tests (pure-Kotlin core)
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace > /tmp/gradle-test.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|FAILURE:|What went wrong|Could not|Unresolved|Exception" /tmp/gradle-test.log | head -20 | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            echo "::error::--- /tmp/gradle-test.log tail ---"
+            tail -25 /tmp/gradle-test.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            exit $CODE
+          fi
 
       - name: Assemble debug APK (links the native interface stub)
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace > /tmp/gradle-assemble.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|FAILURE:|What went wrong|Could not|Unresolved|Exception" /tmp/gradle-assemble.log | head -20 | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            echo "::error::--- /tmp/gradle-assemble.log tail ---"
+            tail -25 /tmp/gradle-assemble.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            exit $CODE
+          fi
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
