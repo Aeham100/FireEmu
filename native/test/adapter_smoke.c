@@ -167,6 +167,10 @@ static void bt_install(void)
     sa.sa_flags = 0;
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR1, &sa, NULL);
+    /* QEMU-created threads block every signal except SIGSEGV/SIGFPE/
+     * SIGILL (qemu_thread_create mask), so SIGSEGV is the one signal
+     * that reaches them for a stack dump. */
+    sigaction(SIGSEGV, &sa, NULL);
 }
 
 int main(int argc, char **argv)
@@ -287,15 +291,15 @@ int main(int argc, char **argv)
                 }
 
                 /* Running thread (likely the spinning init thread,
-                 * adapter-created via pthread_create so SIGUSR1 is
-                 * unblocked there): ask it to dump its own stack. */
+                 * SIGSEGV is unblocked even in QEMU-created threads):
+                 * ask it to dump its own stack. */
                 if (sample == 0 && state == 'R') {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
                         printf("BTTARGET tid=%ld comm=%s state=%c - asking for stack\n",
                                tid, comm, state);
                         fflush(stdout);
-                        syscall(SYS_tgkill, getpid(), (int)tid, SIGUSR1);
+                        syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
                         struct timespec nap = { .tv_sec = 0, .tv_nsec = 300000000L };
                         nanosleep(&nap, NULL);
                     }
