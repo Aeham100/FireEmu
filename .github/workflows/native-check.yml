@@ -45,6 +45,8 @@ jobs:
             cd /tmp/qemu-src || exit 12
             git sparse-checkout set include qapi scripts || exit 13
             mkdir -p /tmp/qemu-gen/qapi /tmp/qemu-gen/qemu || exit 14
+            ls -la scripts/qapi-gen.py scripts/qapi/ qapi/ui.json || exit 14
+            python3 --version || exit 14
             python3 scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/ui.json || exit 15
             python3 scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/run-state.json || exit 16
             cat > /tmp/qemu-gen/config-host.h <<'EOF'
@@ -88,7 +90,7 @@ jobs:
           CODE=$?
           if [ $CODE -ne 0 ]; then
             echo "::error::fetch/generate failed (subshell exit $CODE)"
-            grep -E "Traceback|Error|error:|fatal:|warning: refs|exit [0-9]|^\+" /tmp/fetch-qemu.log | tail -25 | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            tail -45 /tmp/fetch-qemu.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
             exit $CODE
           fi
           echo "Fetched QEMU 9.0.2 headers and generated QAPI types."
