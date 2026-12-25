@@ -144,8 +144,34 @@ static void dump_stack_offs(const char *tidname, unsigned long sp)
     close(memfd);
 }
 
+/* Signal-handler stack dump: runs ON the thread signalled via tgkill()
+ * and writes its frames to fd 2 (backtrace_symbols_fd avoids malloc).
+ * Only works on threads with SIGUSR1 unblocked: the adapter-created
+ * init thread qualifies; QEMU's own threads inherit a blocked mask. */
+static void bt_handler(int sig)
+{
+    (void)sig;
+    void *frames[48];
+    int n = backtrace(frames, 48);
+    backtrace_symbols_fd(frames, n, 2);
+    const char msg[] = "BTEND\n";
+    ssize_t ignored = write(STDERR_FILENO, msg, sizeof(msg) - 1);
+    (void)ignored;
+}
+
+static void bt_install(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = bt_handler;
+    sa.sa_flags = 0;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGUSR1, &sa, NULL);
+}
+
 int main(int argc, char **argv)
 {
+    bt_install();
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
         return 2;
@@ -260,31 +286,18 @@ int main(int argc, char **argv)
                     }
                 }
 
-                /* Running thread (likely the spinning init thread):
-                 * ptrace-attach (main thread is its ancestor, allowed
-                 * even under ptrace_scope=1), read regs + stack. */
+                /* Running thread (likely the spinning init thread,
+                 * adapter-created via pthread_create so SIGUSR1 is
+                 * unblocked there): ask it to dump its own stack. */
                 if (sample == 0 && state == 'R') {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
-                        if (ptrace(PTRACE_ATTACH, tid, 0, 0) == 0) {
-                            int status = 0;
-                            if (waitpid((pid_t)tid, &status, 0) >= 0) {
-                                struct user_regs_struct regs;
-                                if (ptrace(PTRACE_GETREGS, tid, 0, &regs) == 0) {
-                                    printf("PTRACE tid=%ld comm=%s rip=0x%llx rsp=0x%llx\n",
-                                           tid, comm,
-                                           (unsigned long long)regs.rip,
-                                           (unsigned long long)regs.rsp);
-                                    fflush(stdout);
-                                    dump_stack_offs(e->d_name,
-                                                    (unsigned long)regs.rsp);
-                                }
-                            }
-                            ptrace(PTRACE_DETACH, tid, 0, 0);
-                        } else {
-                            printf("PTRACEFAIL tid=%ld errno=%d\n", tid, errno);
-                        }
+                        printf("BTTARGET tid=%ld comm=%s state=%c - asking for stack\n",
+                               tid, comm, state);
                         fflush(stdout);
+                        syscall(SYS_tgkill, getpid(), (int)tid, SIGUSR1);
+                        struct timespec nap = { .tv_sec = 0, .tv_nsec = 300000000L };
+                        nanosleep(&nap, NULL);
                     }
                 }
             }
