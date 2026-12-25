@@ -88,7 +88,7 @@ jobs:
           CODE=$?
           if [ $CODE -ne 0 ]; then
             echo "::error::fetch/generate failed (subshell exit $CODE)"
-            tail -30 /tmp/fetch-qemu.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            grep -E "Traceback|Error|error:|fatal:|warning: refs|exit [0-9]|^\+" /tmp/fetch-qemu.log | tail -25 | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
             exit $CODE
           fi
           echo "Fetched QEMU 9.0.2 headers and generated QAPI types."
