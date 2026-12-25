@@ -82,6 +82,16 @@ def from_rspfile_content(lines):
     return []
 
 
+def stanza_syslibs(lines):
+    libs = []
+    for stanza_line in _stanza(lines, r"^build qemu-system-arm:"):
+        for tok in stanza_line.split():
+            if re.match(r"^-l[\w.+-]+$", tok):
+                libs.append(tok)
+    print("DIAG stanza-syslibs:", " ".join(sorted(set(libs)))[:400])
+    return libs
+
+
 def from_tree(bdir: pathlib.Path):
     inputs = set()
     for pat in ("*.fa", "*.a", "*.so"):
