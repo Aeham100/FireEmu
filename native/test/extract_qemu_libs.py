@@ -1,61 +1,61 @@
 #!/usr/bin/env python3
-"""Extract QEMU's exact link inputs for qemu-system-arm.
+"""Extract QEMU's library files from a meson build tree for linking.
 
-Meson links the emulator via a response file (`cc ... @qemu-system-arm.rsp`);
-the rsp file itself is deleted after the build, but its full content is
-recorded in build.ninja as the `rspfile_content` variable of the
-`build qemu-system-arm:` stanza. That content lists every object file
-and library the emulator was linked from — ground truth regardless of
-whether the build produced .a archives, .so files, or loose objects.
-
-Fallback (older meson without rsp links): every .o under the build dir
-outside test-only subprojects, plus all .a/.so files.
+Meson 1.4 names first-party static libraries with a `.fa` extension
+(e.g. libqom.fa, libcommon.fa) whose object dirs are `libqom.fa.p/`;
+subproject libraries keep `.a`/`.so`. A naive `find -name '*.a'`
+therefore misses almost all of QEMU. This extractor harvests every
+library file (.fa/.a/.so) under the build dir (excluding test-only
+subprojects whose symbols duplicate the real ones), or — when present —
+the exact input list from the emulator link's `rspfile_content` in
+build.ninja. The smoke workflow links the adapter against the result
+inside a --start-group, mirroring how the emulator itself was linked.
 
 Usage: extract_qemu_libs.py <build-dir> <output-list-file>
 Prints DIAG lines (workflow failure annotations grep for them) and
-writes the newline-separated input list (paths relative to build dir
-when they live under it).
+writes the newline-separated library list (paths relative to build dir).
 """
 import pathlib
 import re
 import sys
 
+SKIP_PARTS = {"tests", "berkeley-testfloat-3"}
+
 
 def from_build_ninja(bdir: pathlib.Path):
     bn = bdir / "build.ninja"
     if not bn.exists():
-        print("DIAG build.ninja missing")
         return []
-    text = bn.read_text(errors="replace").replace("\\\n", " ")
-    lines = text.splitlines()
+    lines = bn.read_text(errors="replace").replace("\\\n", " ").splitlines()
     for i, line in enumerate(lines):
-        if re.match(r"^build qemu-system-arm:", line):
-            for stanza_line in lines[i:i + 60]:
-                if "rspfile_content" in stanza_line:
-                    val = stanza_line.split("rspfile_content", 1)[1]
-                    val = val.split("=", 1)[1] if "=" in val else val
-                    toks = [t.strip('"') for t in val.split()]
-                    inputs = [t for t in toks
-                              if t.endswith((".o", ".a", ".so"))]
-                    print(f"DIAG rspfile_content tokens={len(toks)} "
-                          f"inputs={len(inputs)}")
-                    return inputs
-            print("DIAG qemu-system-arm stanza without rspfile_content")
-            return []
-    print("DIAG no qemu-system-arm stanza in build.ninja")
+        if not re.match(r"^build qemu-system-arm:", line):
+            continue
+        for stanza_line in lines[i + 1:i + 500]:
+            if stanza_line.startswith("build "):
+                break
+            if "rspfile_content" in stanza_line:
+                val = stanza_line.split("rspfile_content", 1)[1]
+                val = val.split("=", 1)[1] if "=" in val else val
+                toks = [t.strip('"') for t in val.split()]
+                inputs = [t for t in toks
+                          if t.endswith((".fa", ".a", ".so"))]
+                print(f"DIAG rspfile_content tokens={len(toks)} "
+                      f"libs={len(inputs)}")
+                return inputs
+        print("DIAG stanza without rspfile_content")
+        return []
+    print("DIAG no qemu-system-arm stanza")
     return []
 
 
-def fallback_all_objects(bdir: pathlib.Path):
-    skip_parts = {"tests", "berkeley-testfloat-3"}
+def from_tree(bdir: pathlib.Path):
     inputs = []
-    for pat in ("*.o", "*.a", "*.so"):
+    for pat in ("*.fa", "*.a", "*.so"):
         for p in bdir.rglob(pat):
-            if skip_parts & set(p.parts):
+            if SKIP_PARTS & set(p.parts):
                 continue
             inputs.append(str(p.relative_to(bdir)))
-    print("DIAG fallback inputs:", len(inputs))
-    return sorted(inputs)
+    return sorted(set(inputs))
 
 
 def main() -> None:
@@ -64,13 +64,16 @@ def main() -> None:
     bdir = pathlib.Path(build)
 
     inputs = from_build_ninja(bdir)
+    source = "rspfile_content"
     if not inputs:
-        inputs = fallback_all_objects(bdir)
+        inputs = from_tree(bdir)
+        source = "tree-scan"
+    print("DIAG source:", source)
 
     counts = {s: sum(1 for t in inputs if t.endswith(s))
-              for s in (".o", ".a", ".so")}
+              for s in (".fa", ".a", ".so")}
     print("DIAG input-counts:", counts)
-    print("DIAG inputs-head:", " ".join(inputs[:12])[:500])
+    print("DIAG inputs-head:", " ".join(inputs[:14])[:600])
     pathlib.Path(out_path).write_text(
         "\n".join(inputs) + ("\n" if inputs else ""))
 
