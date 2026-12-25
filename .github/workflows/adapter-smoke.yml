@@ -160,7 +160,7 @@ jobs:
           ) > /tmp/adapter-link.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter compile/link failed (exit $CODE): $(grep -E 'DIAG (source|input-counts)|undefined reference|multiple definition|DSO missing|error:' /tmp/adapter-link.log | tail -10 | tr '\n' '|' | cut -c1-1600)"
+            echo "::error::adapter compile/link failed (exit $CODE): $(tail -c 1400 /tmp/adapter-link.log | tr '\n' '|' | cut -c1-1400)"
             exit $CODE
           fi
           ls -la adapter_smoke
