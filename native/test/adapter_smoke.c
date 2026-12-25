@@ -20,6 +20,8 @@
 
 #include <dirent.h>
 #include <execinfo.h>
+#include <signal.h>
+#include <sys/syscall.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -93,8 +95,33 @@ static bool wait_for_marker(const char *path, const char *needle, int seconds)
     }
 }
 
+/* Signal-handler stack dump: runs ON the thread signalled via tgkill()
+ * and writes its frames to fd 2. Used to inspect the stalled init
+ * thread; backtrace_symbols_fd avoids malloc (async-signal-safe). */
+static void bt_handler(int sig)
+{
+    (void)sig;
+    void *frames[48];
+    int n = backtrace(frames, 48);
+    backtrace_symbols_fd(frames, n, 2);
+    const char msg[] = "BTEND\n";
+    ssize_t ignored = write(STDERR_FILENO, msg, sizeof(msg) - 1);
+    (void)ignored;
+}
+
+static void bt_install(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = bt_handler;
+    sa.sa_flags = 0; /* no SA_RESTART: interrupted sleeps return EINTR */
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGUSR1, &sa, NULL);
+}
+
 int main(int argc, char **argv)
 {
+    bt_install();
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
         return 2;
@@ -179,17 +206,16 @@ int main(int argc, char **argv)
                 }
                 printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
                        sample, e->d_name, comm, state, utime, stime, syscall_buf);
-                /* Stack of sleeping threads: which QEMU function sleeps. */
-                if (state == 'S') {
-                    void *frames[40];
-                    int nf = backtrace(frames, 40);
-                    char **syms = backtrace_symbols(frames, nf);
-                    if (syms) {
-                        for (int i = 0; i < nf; i++) {
-                            printf("BT tid=%s [%d] %s\n", e->d_name, i, syms[i]);
-                        }
+                /* Ask the sleeping thread to dump its own stack to fd 2. */
+                if (sample == 0 && state == 'S') {
+                    long tid = atol(e->d_name);
+                    if (tid != (long)syscall(SYS_gettid)) {
+                        printf("BTTARGET tid=%ld comm=%s state=%c - asking for stack\n",
+                               tid, comm, state);
                         fflush(stdout);
-                        free(syms);
+                        syscall(SYS_tgkill, getpid(), (int)tid, SIGUSR1);
+                        struct timespec nap = { .tv_sec = 0, .tv_nsec = 200000000L };
+                        nanosleep(&nap, NULL);
                     }
                 }
             }
