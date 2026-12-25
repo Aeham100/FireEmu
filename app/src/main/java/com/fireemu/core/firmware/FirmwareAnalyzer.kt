@@ -4,6 +4,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.PushbackInputStream
@@ -172,6 +173,9 @@ object FirmwareAnalyzer {
         "build.prop", "application.ini", "platform.ini", "distribution.ini"
     )
 
+    /** Upper bound for spooling one ZIP entry to a temp file for probing. */
+    private const val MAX_SPOOL_BYTES = 2L * 1024 * 1024 * 1024
+
     fun analyze(file: File): FirmwareReport {
         if (!file.exists()) {
             return FirmwareReport(
@@ -183,18 +187,80 @@ object FirmwareAnalyzer {
             )
         }
         val report = FileInputStream(file).use { input -> analyze(input, file.name) }
-        // Loose ext4 images carry their identity inside the filesystem
-        // (build.prop / application.ini); probe it the same way ZIP
-        // packages are probed so separately imported system images get
-        // real version/device detection instead of a filename guess.
-        return if (report.kind == FirmwareKind.EXT4_IMAGE) enrichFromExt4(file, report) else report
+        // Loose ext4/sparse images carry their identity inside the
+        // filesystem (build.prop / application.ini); probe it the same
+        // way ZIP packages are probed so separately imported system
+        // images get real version/device detection instead of a
+        // filename guess. Sparse images are expanded to a temp file
+        // for probing and the temp file is always deleted afterwards.
+        return when (report.kind) {
+            FirmwareKind.EXT4_IMAGE, FirmwareKind.SPARSE_IMAGE -> applyProbe(
+                report,
+                probeImageFile(file),
+                "Read 'build.prop' from inside the image for version/device detection."
+            )
+            else -> report
+        }
     }
 
-    private fun enrichFromExt4(file: File, report: FirmwareReport): FirmwareReport {
+    /** Signals probed from inside an ext4 filesystem image. */
+    private data class Ext4Probe(
+        val props: Map<String, String>,
+        val propsPath: String?,
+        val geckoVersion: String?,
+        val hasB2gTree: Boolean
+    )
+
+    /**
+     * Probes one on-disk image file (ext4 directly, or Android sparse
+     * via a temporary expanded copy). Returns null when nothing useful
+     * was found or anything goes wrong — probing must never break
+     * analysis of an otherwise readable file.
+     */
+    private fun probeImageFile(file: File): Ext4Probe? {
+        val head = ByteArray(1082)
+        val filled = try {
+            FileInputStream(file).use { input ->
+                var total = 0
+                while (total < head.size) {
+                    val read = input.read(head, total, head.size - total)
+                    if (read < 0) break
+                    total += read
+                }
+                total
+            }
+        } catch (e: Exception) {
+            return null
+        }
+        fun at(index: Int): Int = if (index < filled) head[index].toInt() and 0xFF else -1
+        val isSparse = at(0) == 0x3A && at(1) == 0xFF && at(2) == 0x26 && at(3) == 0xED
+        val isExt4 = filled > 1081 && at(1080) == 0x53 && at(1081) == 0xEF
+        return when {
+            isSparse -> {
+                val expanded = try {
+                    File.createTempFile("fireemu-expanded-", ".img").also { it.delete() }
+                } catch (e: Exception) {
+                    return null
+                }
+                try {
+                    SparseImageExpander.expandFile(file, expanded)
+                    probeExt4File(expanded)
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    expanded.delete()
+                }
+            }
+            isExt4 -> probeExt4File(file)
+            else -> null
+        }
+    }
+
+    private fun probeExt4File(file: File): Ext4Probe? {
         val source = try {
             RandomAccessExt4Source(file)
         } catch (e: Exception) {
-            return report
+            return null
         }
         return try {
             val ext4 = Ext4ImageReader(source)
@@ -214,31 +280,40 @@ object FirmwareAnalyzer {
             val geckoVersion = iniBytes?.let { parseGeckoVersion(it.toString(Charsets.UTF_8)) }
             val hasB2g = iniBytes != null
             if (props.isEmpty() && geckoVersion == null && !hasB2g) {
-                report
+                null
             } else {
-                val guess = detectFxOsVersion(
-                    sourceName = report.sourceName,
-                    buildProps = props,
-                    geckoVersion = geckoVersion,
-                    extraHaystacks = listOfNotNull(geckoVersion?.let { "Version=$it" })
-                )
-                val codename = report.detectedDeviceCodename
-                    ?: detectDeviceCodename(report.sourceName, emptyList(), emptyList(), props)
-                report.copy(
-                    buildProps = props,
-                    hasB2gTree = report.hasB2gTree || hasB2g,
-                    fxOsGuess = if (guess.version != null) guess else report.fxOsGuess,
-                    detectedDeviceCodename = codename,
-                    warnings = report.warnings + listOfNotNull(
-                        propsPath?.let { "Read '$it' from inside the ext4 image for version/device detection." }
-                    )
-                )
+                Ext4Probe(props, propsPath, geckoVersion, hasB2g)
             }
         } catch (e: Exception) {
-            report
+            null
         } finally {
             source.close()
         }
+    }
+
+    /**
+     * Merges [probe] signals into [report]: existing report values win
+     * on conflicts, the probe fills gaps (version guess, codename,
+     * build props, b2g tree). Returns [report] unchanged when null.
+     */
+    private fun applyProbe(report: FirmwareReport, probe: Ext4Probe?, warning: String): FirmwareReport {
+        if (probe == null) return report
+        val mergedProps = probe.props + report.buildProps
+        val guess = detectFxOsVersion(
+            sourceName = report.sourceName,
+            buildProps = mergedProps,
+            geckoVersion = probe.geckoVersion,
+            extraHaystacks = listOfNotNull(probe.geckoVersion?.let { "Version=$it" })
+        )
+        val codename = report.detectedDeviceCodename
+            ?: detectDeviceCodename(report.sourceName, emptyList(), emptyList(), mergedProps)
+        return report.copy(
+            buildProps = mergedProps,
+            hasB2gTree = report.hasB2gTree || probe.hasB2gTree,
+            fxOsGuess = if (guess.version != null) guess else report.fxOsGuess,
+            detectedDeviceCodename = codename,
+            warnings = if (probe.propsPath != null) report.warnings + warning else report.warnings
+        )
     }
 
     fun analyze(input: InputStream, sourceName: String): FirmwareReport {
@@ -415,6 +490,9 @@ object FirmwareAnalyzer {
         var hasB2gTree = false
         var entryCount = 0
         var truncated = false
+        var spoolFile: File? = null
+        var spoolEntryName: String? = null
+        var spoolFailed = false
 
         try {
             val zip = ZipInputStream(hashing)
@@ -452,6 +530,14 @@ object FirmwareAnalyzer {
                             texts[name] = String(bytes, charset("UTF-8"))
                         }
                     }
+                    // Fastboot-style packages carry system.img as a file
+                    // entry. Spool just that entry (bounded) so its inner
+                    // build.prop/application.ini can be probed afterwards,
+                    // exactly like a separately imported loose image.
+                    if (spoolFile == null && !spoolFailed && base.contains("system") && base.endsWith(".img")) {
+                        spoolFile = spoolEntry(zip)
+                        if (spoolFile == null) spoolFailed = true else spoolEntryName = name
+                    }
                 }
                 entry = zip.nextEntry
             }
@@ -483,7 +569,22 @@ object FirmwareAnalyzer {
                 }
             }
         }
+        val innerProbe = spoolFile?.let { spool ->
+            try {
+                probeImageFile(spool)
+            } finally {
+                spool.delete()
+            }
+        }
+        if (innerProbe != null) {
+            for ((key, value) in innerProbe.props) {
+                if (!buildProps.containsKey(key)) buildProps[key] = value
+            }
+            if (innerProbe.hasB2gTree) hasB2gTree = true
+        }
+
         val geckoVersion = texts.values.firstNotNullOfOrNull { parseGeckoVersion(it) }
+            ?: innerProbe?.geckoVersion
 
         // An OTA-style package (unpacked system/ tree) counts as having a system image.
         val effectiveHasSystem = hasSystemImage || hasSystemTree
@@ -503,6 +604,9 @@ object FirmwareAnalyzer {
             buildProps = buildProps
         )
 
+        if (innerProbe?.propsPath != null) {
+            warnings += "Read '${innerProbe.propsPath}' from '$spoolEntryName' inside the package for version/device detection."
+        }
         if (hasB2gTree) {
             warnings += "Package contains a system/b2g tree (Gecko runtime). Version identification still requires boot verification."
         }
@@ -532,6 +636,40 @@ object FirmwareAnalyzer {
     }
 
     /** Reads one ZIP entry fully, but never more than [MAX_TEXT_ENTRY_BYTES]. */
+    /**
+     * Copies the current ZIP entry to a temp file (bounded by
+     * [MAX_SPOOL_BYTES]) so it can be probed with random access.
+     * Returns null on any failure or oversize; the temp file is the
+     * caller's responsibility to delete.
+     */
+    private fun spoolEntry(zip: ZipInputStream): File? {
+        val tmp = try {
+            File.createTempFile("fireemu-inner-", ".img")
+        } catch (e: Exception) {
+            return null
+        }
+        var total = 0L
+        try {
+            FileOutputStream(tmp).use { out ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    val read = zip.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_SPOOL_BYTES) {
+                        tmp.delete()
+                        return null
+                    }
+                    out.write(buffer, 0, read)
+                }
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            return null
+        }
+        return tmp
+    }
+
     private fun readEntryBounded(zip: ZipInputStream, warnings: MutableList<String>, entryName: String): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)

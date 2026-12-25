@@ -10,8 +10,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * The fixture is a genuine ext4 filesystem produced by mke2fs:
@@ -81,6 +84,58 @@ class Ext4ReaderTest {
             assertEquals("flame", report.detectedDeviceCodename)
             assertTrue(report.hasB2gTree)
             assertEquals("flame", report.buildProps["ro.product.device"])
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun sparseSystemImageIsProbedAfterExpansion() {
+        val stream = javaClass.getResourceAsStream("/fixtures/system-sparse-fixture.img")
+            ?: error("missing test fixture /fixtures/system-sparse-fixture.img")
+        val bytes = stream.use { it.readBytes() }
+        val tmp = Files.createTempFile("system", ".img").toFile()
+        try {
+            tmp.writeBytes(bytes)
+            val report = FirmwareAnalyzer.analyze(tmp)
+            assertEquals(FirmwareKind.SPARSE_IMAGE, report.kind)
+            assertEquals("2.2", report.fxOsGuess.version)
+            assertEquals(DetectionConfidence.HIGH, report.fxOsGuess.confidence)
+            assertEquals("flame", report.detectedDeviceCodename)
+            assertTrue(report.hasB2gTree)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun zipPackageProbesInnerSystemImage() {
+        val zipBytes = ByteArrayOutputStream().use { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("boot.img"))
+                zip.write(ByteArray(4096) { i -> if (i < 8) "ANDROID!"[i].code.toByte() else 0 })
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("system.img"))
+                zip.write(fixtureBytes())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("userdata.img"))
+                zip.write(ByteArray(8192))
+                zip.closeEntry()
+            }
+            out.toByteArray()
+        }
+        val tmp = Files.createTempFile("b2g-package", ".zip").toFile()
+        try {
+            tmp.writeBytes(zipBytes)
+            val report = FirmwareAnalyzer.analyze(tmp)
+            assertEquals(FirmwareKind.ZIP_PACKAGE, report.kind)
+            assertTrue(report.hasBootImage)
+            assertTrue(report.hasSystemImage)
+            assertTrue(report.hasUserdataImage)
+            assertEquals("2.2", report.fxOsGuess.version)
+            assertEquals(DetectionConfidence.HIGH, report.fxOsGuess.confidence)
+            assertEquals("flame", report.detectedDeviceCodename)
+            assertTrue(report.hasB2gTree)
         } finally {
             tmp.delete()
         }
