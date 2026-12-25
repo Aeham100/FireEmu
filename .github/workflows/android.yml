@@ -84,6 +84,7 @@ jobs:
 
       - name: Unit tests (pure-Kotlin core)
         run: |
+          set +e
           ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace > /tmp/gradle-test.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
@@ -95,6 +96,7 @@ jobs:
 
       - name: Assemble debug APK (links the native interface stub)
         run: |
+          set +e
           ./gradlew :app:assembleDebug --no-daemon --stacktrace > /tmp/gradle-assemble.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
