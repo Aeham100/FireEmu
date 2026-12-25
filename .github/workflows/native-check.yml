@@ -25,6 +25,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Python 3.12 (QEMU 9.0.2 qapi-gen predates 3.13+)
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Install host dependencies
         run: |
           sudo apt-get update -qq
@@ -46,9 +51,9 @@ jobs:
             git sparse-checkout set include qapi scripts || exit 13
             mkdir -p /tmp/qemu-gen/qapi /tmp/qemu-gen/qemu || exit 14
             ls -la scripts/qapi-gen.py scripts/qapi/ qapi/ui.json || exit 14
-            python3 --version || exit 14
-            python3 scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/ui.json || exit 15
-            python3 scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/run-state.json || exit 16
+            python --version || exit 14
+            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/ui.json || exit 15
+            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/run-state.json || exit 16
             cat > /tmp/qemu-gen/config-host.h <<'EOF'
           #pragma once
           #define CONFIG_POSIX 1
