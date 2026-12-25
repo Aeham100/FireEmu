@@ -42,7 +42,7 @@
 #include "sysemu/runstate.h"
 #include "sysemu/replay.h"
 #include "qemu/main-loop.h"
-#include "qemu/version.h"
+#include "qemu-version.h" /* generated at build root (QEMU_VERSION) */
 #include "ui/console.h"
 #include "ui/surface.h"
 #include "ui/input.h"

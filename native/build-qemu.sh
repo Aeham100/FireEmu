@@ -94,11 +94,11 @@ if [ "$count" -eq 0 ]; then
 fi
 echo "    staged $count archives"
 # Headers: upstream include/ tree plus build-generated headers
-# (config-host.h, qapi/*.h, qemu/version.h) — the adapter compiles
+# (config-host.h, qapi/*.h, qemu-version.h) — the adapter compiles
 # against exactly this set.
 cp -r "$QEMU_SRC/include/." "$BUILD_DIR/include/"
 cp -f config-host.h "$BUILD_DIR/include/" 2>/dev/null || true
-cp -f qemu/version.h "$BUILD_DIR/include/qemu/" 2>/dev/null || true
+cp -f qemu-version.h "$BUILD_DIR/include/" 2>/dev/null || true
 cp -f qapi/*.h "$BUILD_DIR/include/qapi/" 2>/dev/null || true
 popd >/dev/null
 
