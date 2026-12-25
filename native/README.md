@@ -31,8 +31,11 @@ native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 ```
 
 `build-qemu.sh` fails fast with an actionable message at every missing
-prerequisite (NDK clang, meson/ninja, glib/pixman pkg-config files, and —
-until it lands — the machine adapter `native/qemu_adapter.c`).
+prerequisite (NDK clang, meson/ninja, glib/pixman pkg-config files).
+The machine adapter `native/qemu_adapter.c` is checked in and compiles
+against upstream QEMU 9.0.2 headers (verified by the
+`native-check.yml` workflow); full Android cross-linking is via
+`build-qemu.sh` + `-PfireemuWithQemu=true`.
 
 ## Embedding strategy
 

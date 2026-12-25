@@ -34,43 +34,31 @@ if(FIREEMU_WITH_QEMU)
     endif()
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fireemu_qemu.h")
         message(FATAL_ERROR
-            "app/src/main/cpp/fireemu_qemu.h is missing. native/build-qemu.sh generates "
-            "it together with the QEMU static libraries. See native/README.md.")
+            "app/src/main/cpp/fireemu_qemu.h is missing (adapter contract header). "
+            "See native/README.md.")
     endif()
 
+    # The embedding adapter (upstream QEMU headers + staged includes).
+    target_sources(fireemu_core PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../native/qemu_adapter.c)
     target_compile_definitions(fireemu_core PRIVATE FIREEMU_WITH_QEMU=1)
-    target_include_directories(fireemu_core PRIVATE ${QEMU_BUILD_DIR}/include)
+    target_include_directories(fireemu_core PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${QEMU_BUILD_DIR}/include)
 
-    # Static libraries produced by native/build-qemu.sh. The exact set
-    # depends on the QEMU version/configuration; the script prints the
-    # resolved list and fails loudly if an expected archive is missing.
-    set(QEMU_ARCHIVES
-        ${QEMU_BUILD_DIR}/libqemu-arm-softmmu.a
-        ${QEMU_BUILD_DIR}/libqemu-common.a
-        ${QEMU_BUILD_DIR}/libqemu-user.a
-        ${QEMU_BUILD_DIR}/libqemu-block.a
-        ${QEMU_BUILD_DIR}/libqemu-ui.a
-        ${QEMU_BUILD_DIR}/libqemu-chardev.a
-        ${QEMU_BUILD_DIR}/libqemu-hw.a
-        ${QEMU_BUILD_DIR}/libqemu-target-arm.a
-        ${QEMU_BUILD_DIR}/libqemu-migration.a
-        ${QEMU_BUILD_DIR}/libqemu-io.a
-        ${QEMU_BUILD_DIR}/libqemu-authz.a
-        ${QEMU_BUILD_DIR}/libqemu-crypto.a
-        ${QEMU_BUILD_DIR}/libqemu-monitor.a
-        ${QEMU_BUILD_DIR}/libqemu-main-loop.a
-    )
-    foreach(archive IN LISTS QEMU_ARCHIVES)
-        if(NOT EXISTS "${archive}")
-            message(FATAL_ERROR "Expected QEMU archive missing: ${archive}. Re-run native/build-qemu.sh.")
-        endif()
-    endforeach()
+    # Static archives staged by native/build-qemu.sh into <dir>/lib.
+    # QEMU's meson build emits many interdependent archives; link them as
+    # a group so ordering does not matter. glib/pixman static archives
+    # cross-built for the target must be staged there as well.
+    file(GLOB QEMU_ARCHIVES "${QEMU_BUILD_DIR}/lib/*.a")
+    if(NOT QEMU_ARCHIVES)
+        message(FATAL_ERROR
+            "No static archives found in ${QEMU_BUILD_DIR}/lib. "
+            "Re-run native/build-qemu.sh (it stages $BUILD_DIR/lib/*.a).")
+    endif()
+    list(SORT QEMU_ARCHIVES)
 
     target_link_libraries(fireemu_core PRIVATE
-        ${QEMU_ARCHIVES}
-        glib-2.0
-        pixman-1
-        z
-        m
-        dl)
+        -Wl,--start-group ${QEMU_ARCHIVES} -Wl,--end-group
+        z m dl)
 endif()
