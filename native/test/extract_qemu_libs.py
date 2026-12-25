@@ -111,6 +111,7 @@ def main() -> None:
     bdir = pathlib.Path(build)
     lines = _ninja_lines(bdir)
 
+    stanza_syslibs(lines)
     inputs = from_rsp_capture(lines)
     source = "rsp-capture"
     if not inputs:
