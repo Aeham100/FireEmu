@@ -33,9 +33,14 @@ native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 `build-qemu.sh` fails fast with an actionable message at every missing
 prerequisite (NDK clang, meson/ninja, glib/pixman pkg-config files).
 The machine adapter `native/qemu_adapter.c` is checked in and compiles
-against upstream QEMU 9.0.2 headers (verified by the
-`native-check.yml` workflow); full Android cross-linking is via
-`build-qemu.sh` + `-PfireemuWithQemu=true`.
+against upstream QEMU 9.0.2 headers — the `native-check.yml` workflow
+is green, syntax-checking the adapter against a pinned QEMU 9.0.2 tree
+whose QAPI headers are generated exactly as upstream does (from the
+master `qapi-schema.json`). That proves the adapter matches the 9.0.2
+embedding APIs (`qemu_init`/`qemu_main_loop`, display-change listener,
+input events); it is **not** yet proof of a full Android cross-link,
+which still needs `build-qemu.sh` + `-PfireemuWithQemu=true` with an
+NDK clang and glib/pixman cross sysroots.
 
 ## Embedding strategy
 
@@ -89,19 +94,25 @@ Linking QEMU is necessary but not sufficient — a guest also needs a
 
 Linking QEMU archives is only half the job. The adapter must wire:
 
-1. **Machine selection** — see "Machine models" above; the adapter
-   must refuse to start a guest on a machine its kernel cannot drive,
-   which the compatibility checker already enforces host-side.
-2. **Display handover** — guest framebuffer → Android `Surface`
-   (the Emulator screen reserves the surface; nothing is drawn until a
-   real guest produces frames).
-3. **Input injection** — touch/keyboard events from the host view.
+1. **Machine selection** — 🔵 done in adapter: only `virt` starts;
+   anything else returns an `ERROR:` string instead of crashing (see
+   "Machine models" above for why goldfish/ranchu/retail stay blocked).
+2. **Display handover** — 🔵 adapter registers a display-change
+   listener and invokes the host frame callback with the guest surface
+   (called with the BQL held; the host must copy pixels). Wiring that
+   callback into an Android `Surface` is verified only once the core
+   is linked on-device; nothing is drawn until a real guest produces
+   frames.
+3. **Input injection** — 🔵 adapter sends absolute-pointer and key
+   events through QEMU's input API (clamped to the 0..0x7FFF range);
+   on-device verification pending a linked core and a bootable guest.
 4. **Sensor forwarding** — `SensorManager` → guest Goldfish sensors pipe.
 5. **Audio** — guest audio → `AudioTrack`; microphone → `AudioRecord`
    (runtime permissions already declared).
-6. **Storage** — `system.img` (unsparsed if needed) as a read-mostly
-   drive, per-device `userdata` image, and the virtual SD directory
-   managed by FireEmu's File Manager.
+6. **Storage** — 🔵 adapter attaches system (read-mostly,
+   `snapshot=on`), per-device `userdata`, and the virtual SD directory
+   as virtio-blk drives; a still-sparse `system.img` is rejected with
+   expand-first guidance instead of being handed to QEMU raw.
 7. **Network** — user-mode NAT via the host connection.
 
 Until the adapter lands and a Mozilla emulator build actually reaches

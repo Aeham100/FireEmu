@@ -27,7 +27,7 @@ upgraded to "compatible".
 
 | Artefact | Detected | Executable today |
 |---|---|---|
-| Mozilla emulator build package / images (goldfish, ranchu, generic) | ✅ | ⛔ Blocked: needs linked QEMU core + machine adapter (native/README.md) |
+| Mozilla emulator build package / images (goldfish, ranchu, generic) | ✅ | ⛔ Blocked: adapter exists and is CI-verified against QEMU 9.0.2 headers; needs the Android cross-linked core + a machine model these kernels can drive (native/README.md) |
 | Retail device images — Flame, Nexus 4 (mako), Nexus S (otoro), Galaxy S II (i9100), others | ✅ (codename detection) | ⛔ Blocked: needs exact per-device machine models; checker blocks with explanation |
 | OTA `update.zip` (unpacked `system/` tree) | ✅ | ⛔ Same backend gating; also needs matching boot/kernel from the same build |
 | Sparse `system.img` / `boot.img` | ✅ (header parsed) | ⛔ Needs unsparse step in backend loader |
@@ -38,11 +38,11 @@ upgraded to "compatible".
 | Capability | Stub build (default) | Linked QEMU build (target) |
 |---|---|---|
 | Library loads | ✅ (`libfireemu_core.so` present) | ✅ |
-| Executes guest | ❌ Reports stub version; UI explains | ⏳ Adapter pending |
-| Pause/resume/restart/stop | ❌ Honest failures | ⏳ Via QEMU monitor |
-| Snapshots | ❌ `supportsSnapshots=false` | ⏳ QEMU screendump capability |
-| Save/restore states | ❌ `supportsSaveStates=false` | ⏳ QEMU migration/savevm capability |
-| FPS reporting | ❌ `null` (shown as `—`) | ⏳ Frame counter from display path |
+| Executes guest | ❌ Reports stub version; UI explains | 🔵 Adapter implemented (`qemu_init`/`qemu_main_loop`, `virt` only); Android cross-link not yet CI-proven |
+| Pause/resume/restart/stop | ❌ Honest failures | 🔵 Implemented in adapter (`vm_stop`/`vm_resume`/shutdown request); unverified on-device |
+| Snapshots | ❌ `supportsSnapshots=false` | ❌ Adapter returns false until a monitor transport is wired |
+| Save/restore states | ❌ `supportsSaveStates=false` | ❌ Adapter returns false until a monitor transport is wired |
+| FPS reporting | ❌ `null` (shown as `—`) | 🔵 Frame counter in adapter display callback; unverified on-device |
 
 ## How to move an entry to "supported"
 

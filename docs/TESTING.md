@@ -21,6 +21,7 @@ Legend: ✅ automated · 🔵 implemented, manual verification pending ·
 | A12 | FxOS app manifest analysis: web/privileged/certified, missing manifest | ✅ |
 | A13 | LogStore ring-buffer eviction + export | ✅ |
 | A14 | Settings validation; hardware catalogue labelling | ✅ |
+| A15 | Native adapter compiles against genuine QEMU 9.0.2 headers (`gcc -fsyntax-only` in CI `native-check.yml`) | ✅ |
 
 Synthetic fixtures use genuine on-disk formats with tiny payloads; the
 analyzer never executes any of it. Real-image fixtures (with redistribution
@@ -35,10 +36,10 @@ archive where licences permit.
 | 2 | Firmware import & detection | 🔵 | Import real 1.0–2.5 images/packages; check report vs `fastboot` listing/`build.prop` |
 | 3 | Firefox OS booting | ⛔ | Needs linked core; pass criteria in COMPATIBILITY.md |
 | 4 | Home screen / Gaia | ⛔ | Observe real Gaia after boot |
-| 5 | System navigation | ⛔ | Touch injection through adapter |
+| 5 | System navigation | 🔵 adapter path implemented; ⛔ on-device | Touch injection through adapter; needs linked core + guest |
 | 6 | Applications install/uninstall | ⛔ guest-side; 🔵 host-side check | Host checker ✅; in-guest install after boot |
-| 7 | Touchscreen & keyboard | ⛔ | Adapter input path |
-| 8 | Audio & graphics | ⛔ | Adapter A/V paths; FPS from backend counter |
+| 7 | Touchscreen & keyboard | 🔵 adapter path implemented; ⛔ on-device | Pointer/key injection in adapter; needs linked core + guest |
+| 8 | Audio & graphics | 🔵 display/FPS path in adapter; ⛔ on-device | Adapter frame callback + FPS counter; needs linked core + guest |
 | 9 | Virtual hardware | 🔵 catalogue/UI; ⛔ guest effect | Toggle each item, boot, verify guest view matches label |
 | 10 | File management | 🔵 | Host-side SD browsing ✅; verify guest sees same files after boot |
 | 11 | Firmware backup & restore | 🔵 | Export backup, delete, re-import, hash equality (logic unit-tested) |
