@@ -46,6 +46,7 @@ jobs:
           else
             echo "::warning::preinstalled sdkmanager not executable at $PRE :: $(ls -la "$(dirname "$PRE")" 2>&1 | head -4 | tr '\n' ' ' | cut -c1-300)"
           fi
+          echo "::warning::free disk: $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
           SDK_ROOT="$RUNNER_TEMP/android-sdk"
           mkdir -p "$SDK_ROOT/cmdline-tools"
           curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip || {
@@ -64,12 +65,15 @@ jobs:
             "$SDKM" --sdk_root="$SDK_ROOT" "$@" > /tmp/sdk-install.log 2>&1
             CODE=$?
             if [ $CODE -ne 0 ]; then
-              echo "::error::sdkmanager $* failed (exit $CODE): $(tail -6 /tmp/sdk-install.log | tr '\n' ' ' | cut -c1-500)"
+              echo "::error::sdkmanager $* failed (exit $CODE): $(tr '\r' '\n' < /tmp/sdk-install.log | grep -v '^$' | tail -6 | tr '\n' ' ' | cut -c1-500)"
+              echo "::error::free disk now: $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
+              AVAILABLE=$("$SDKM" --sdk_root="$SDK_ROOT" --list 2>/dev/null | grep -oE 'ndk;[0-9.]+' | sort -u | tail -8 | tr '\n' ' ')
+              echo "::error::available ndk packages (tail): $AVAILABLE"
               exit 1
             fi
           }
           install_pkg "platforms;android-35" "build-tools;35.0.0"
-          install_pkg "ndk;27.1.11616901"
+          install_pkg "ndk;27.1.12297006"
           install_pkg "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"

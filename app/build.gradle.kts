@@ -73,7 +73,7 @@ android {
         }
     }
 
-    ndkVersion = "27.1.11616901"
+    ndkVersion = "27.1.12297006"
 
     packaging {
         resources {
