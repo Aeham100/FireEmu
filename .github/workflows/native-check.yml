@@ -89,8 +89,7 @@ jobs:
           ) > /tmp/fetch-qemu.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            echo "::error::fetch/generate failed (subshell exit $CODE)"
-            tail -45 /tmp/fetch-qemu.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            echo "::error::fetch/generate failed (subshell exit $CODE): $(tail -c 900 /tmp/fetch-qemu.log | tr '\n' '|' | cut -c1-900)"
             exit $CODE
           fi
           echo "Fetched QEMU 9.0.2 headers and generated QAPI types."
@@ -107,9 +106,7 @@ jobs:
             native/qemu_adapter.c > /tmp/adapter-syntax.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            grep -E "error:|fatal error" /tmp/adapter-syntax.log | head -25 | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
-            echo "::error::--- adapter-syntax.log head ---"
-            head -25 /tmp/adapter-syntax.log | while IFS= read -r line; do echo "::error::$line" | cut -c1-480; done
+            echo "::error::adapter syntax errors: $(grep -E 'error:|fatal error' /tmp/adapter-syntax.log | head -8 | tr '\n' '|' | cut -c1-900)"
             exit $CODE
           fi
           echo "qemu_adapter.c compiles cleanly against QEMU 9.0.2 headers."
