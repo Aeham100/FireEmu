@@ -97,10 +97,11 @@ def from_tree(bdir: pathlib.Path):
         archive = pdir.parent / pdir.name[:-2]  # strip .p -> .fa/.a file
         if archive.exists():
             continue
-        for o in pdir.glob("*.o"):
+        objs = list(pdir.rglob("*.o"))
+        for o in objs:
             inputs.add(str(o.relative_to(bdir)))
-        print(f"DIAG loose-objects {pdir}: "
-              f"{len(list(pdir.glob('*.o')))} objects (no {archive.name})")
+        print(f"DIAG loose-objects {pdir}: {len(objs)} objects "
+              f"(no {archive.name})")
     return sorted(inputs)
 
 
