@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ device-to-device / cloud backup rules: preferences and small
+     metadata may move; multi-megabyte firmware images stay on this device
+     and must be re-imported or restored from an explicit FireEmu backup. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="firmware/" />
+        <exclude domain="file" path="fxos-apps/" />
+        <exclude domain="root" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="firmware/" />
+        <exclude domain="file" path="fxos-apps/" />
+    </device-transfer>
+</data-extraction-rules>

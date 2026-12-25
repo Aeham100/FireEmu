@@ -1,0 +1,23 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+*.apk
+*.aab
+
+# Android Studio / IDE
+.idea/
+*.iml
+
+# Native build outputs
+native/qemu-build/
+native/third_party/
+app/src/main/cpp/fireemu_qemu.h
+
+# OS noise
+.DS_Store
+Thumbs.db

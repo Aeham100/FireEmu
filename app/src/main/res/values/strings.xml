@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FireEmu</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_devices">My Devices</string>
+    <string name="nav_firmware">Firmware</string>
+    <string name="nav_apps">Applications</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_hardware">Virtual Hardware</string>
+    <string name="nav_files">File Manager</string>
+    <string name="nav_logs">Logs</string>
+    <string name="nav_about">About</string>
+    <string name="nav_emulator">Emulator</string>
+    <string name="nav_back">Back</string>
+
+    <!-- Home -->
+    <string name="home_title">FireEmu</string>
+    <string name="home_subtitle">Firefox OS (Boot to Gecko) emulator for Android</string>
+    <string name="home_backend_ready">Native emulation core linked</string>
+    <string name="home_backend_unavailable">Native emulation core not linked</string>
+    <string name="home_backend_stub">Interface stub loaded — QEMU core not linked</string>
+    <string name="home_import_firmware">Import firmware</string>
+    <string name="home_firmware_count">%1$d firmware package(s) stored</string>
+    <string name="home_devices_count">%1$d device profile(s)</string>
+    <string name="home_apps_count">%1$d Firefox OS app(s) stored</string>
+    <string name="home_storage_used">Firmware storage: %1$s</string>
+    <string name="home_recent_logs">Recent activity</string>
+    <string name="home_no_logs">No activity yet. Imports, checks and emulator events will appear here.</string>
+    <string name="home_open_firmware">Firmware Manager</string>
+    <string name="home_open_devices">My Devices</string>
+    <string name="home_open_apps">Applications</string>
+    <string name="home_open_hardware">Virtual Hardware</string>
+    <string name="home_open_files">File Manager</string>
+    <string name="home_open_logs">Logs &amp; Diagnostics</string>
+    <string name="home_open_settings">Emulator Settings</string>
+    <string name="home_open_about">About FireEmu</string>
+
+    <!-- Common actions -->
+    <string name="action_import">Import</string>
+    <string name="action_export">Export</string>
+    <string name="action_backup">Backup</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_run">Run</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_restart">Restart</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_snapshot">Snapshot</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_create">Create</string>
+    <string name="action_new_device">New device</string>
+    <string name="action_close">Close</string>
+    <string name="action_confirm">Confirm</string>
+
+    <!-- Firmware -->
+    <string name="firmware_title">Firmware Manager</string>
+    <string name="firmware_subtitle">Import genuine Firefox OS / B2G images and packages. Files are hashed and verified on import and are never silently replaced.</string>
+    <string name="firmware_empty">No firmware imported yet. Use Import to pick a ZIP package, boot.img, system.img, sparse image or kernel.</string>
+    <string name="firmware_importing">Importing and analysing…</string>
+    <string name="firmware_detected_version">Detected: %1$s</string>
+    <string name="firmware_version_unknown">Version not determined</string>
+    <string name="firmware_kind_zip">ZIP package</string>
+    <string name="firmware_kind_boot">Boot image</string>
+    <string name="firmware_kind_sparse">Sparse image</string>
+    <string name="firmware_kind_ext4">ext4 image</string>
+    <string name="firmware_kind_kernel">ARM kernel</string>
+    <string name="firmware_kind_unknown">Unknown format</string>
+    <string name="firmware_details">Firmware details</string>
+    <string name="firmware_sha256">SHA-256</string>
+    <string name="firmware_size">Size</string>
+    <string name="firmware_type">Type</string>
+    <string name="firmware_boot_info">Boot image</string>
+    <string name="firmware_sparse_info">Sparse image</string>
+    <string name="firmware_contents">Package contents</string>
+    <string name="firmware_compatibility">Compatibility check</string>
+    <string name="firmware_run">Run in emulator</string>
+    <string name="firmware_delete_confirm">Delete this firmware? The stored copy will be removed permanently. Your original file elsewhere is not affected.</string>
+    <string name="firmware_duplicate">This exact file (same SHA-256) is already stored; nothing was replaced.</string>
+    <string name="firmware_import_failed">Import failed</string>
+    <string name="firmware_backup_hint">Backup exports the firmware plus a verification sidecar; importing a FireEmu backup verifies the SHA-256 before storing it.</string>
+
+    <!-- Devices -->
+    <string name="devices_title">My Devices</string>
+    <string name="devices_subtitle">Virtual Firefox OS hardware profiles.</string>
+    <string name="devices_selected">Selected</string>
+    <string name="devices_select">Use this device</string>
+    <string name="devices_edit_title">Edit device</string>
+    <string name="devices_name">Name</string>
+    <string name="devices_cpu_cores">CPU cores</string>
+    <string name="devices_ram">RAM (MB)</string>
+    <string name="devices_storage">Storage (MB)</string>
+    <string name="devices_width">Width (px)</string>
+    <string name="devices_height">Height (px)</string>
+    <string name="devices_resolution_preset">Resolution preset</string>
+    <string name="devices_delete_confirm">Delete this device profile?</string>
+    <string name="devices_preset_badge">Preset</string>
+
+    <!-- Apps -->
+    <string name="apps_title">Applications</string>
+    <string name="apps_subtitle">Firefox OS packaged web apps (.zip with manifest.webapp). Packages are checked now and installed into the guest application manager when a bootable backend runs.</string>
+    <string name="apps_empty">No Firefox OS applications stored yet.</string>
+    <string name="apps_import">Import app package</string>
+    <string name="apps_delete_confirm">Remove this stored application package?</string>
+    <string name="apps_type_web">Web app</string>
+    <string name="apps_type_privileged">Privileged app</string>
+    <string name="apps_type_certified">Certified (system) app</string>
+
+    <!-- Emulator screen -->
+    <string name="emulator_title">Firefox OS guest</string>
+    <string name="emulator_display_placeholder">The guest display appears here when a linked native core is running the guest.\n\nFireEmu never draws a fake Firefox OS screen: this area stays empty until the real B2G system is executing.</string>
+    <string name="emulator_state_stopped">Stopped</string>
+    <string name="emulator_state_starting">Starting…</string>
+    <string name="emulator_state_running">Running</string>
+    <string name="emulator_state_paused">Paused</string>
+    <string name="emulator_state_failed">Failed</string>
+    <string name="emulator_fps">FPS</string>
+    <string name="emulator_fps_unknown">FPS: —</string>
+    <string name="emulator_controls">Emulator controls</string>
+    <string name="emulator_snapshot_unavailable">Snapshots need a linked native core with snapshot support.</string>
+    <string name="emulator_save_state">Save state</string>
+    <string name="emulator_restore_state">Restore state</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Emulator Settings</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_defaults">Defaults for new devices</string>
+    <string name="settings_fps_overlay">Show FPS overlay</string>
+    <string name="settings_fullscreen">Start emulator fullscreen</string>
+    <string name="settings_keep_screen_on">Keep screen on while running</string>
+    <string name="settings_language_note">FireEmu follows your Android system language automatically. Translations shipped with the app: English and more.</string>
+    <string name="settings_backend">Native core</string>
+    <string name="settings_probe_refresh">Re-check native core</string>
+
+    <!-- Hardware -->
+    <string name="hardware_title">Virtual Hardware</string>
+    <string name="hardware_subtitle">How each device is provided to the guest. Emulated and passthrough items need the linked native core to reach a running guest.</string>
+    <string name="hardware_emulated">Emulated</string>
+    <string name="hardware_simulated">Simulated</string>
+    <string name="hardware_passthrough">Host passthrough</string>
+    <string name="hardware_unsupported">Unsupported</string>
+    <string name="hardware_permission_needed">Needs Android permission: %1$s</string>
+
+    <!-- Files -->
+    <string name="files_title">File Manager</string>
+    <string name="files_subtitle">Virtual SD card contents for the selected device. Files placed here are mounted into the guest when it runs.</string>
+    <string name="files_empty">This folder is empty.</string>
+    <string name="files_new_file">New text file</string>
+    <string name="files_new_folder">New folder</string>
+    <string name="files_name_hint">Name</string>
+    <string name="files_delete_confirm">Delete "%1$s"?</string>
+    <string name="files_up">Up one level</string>
+
+    <!-- Logs -->
+    <string name="logs_title">Logs &amp; Diagnostics</string>
+    <string name="logs_subtitle">FireEmu records imports, firmware checks and backend decisions here. Guest logs appear only when a real backend produces them.</string>
+    <string name="logs_empty">No log entries yet.</string>
+    <string name="logs_export">Export logs</string>
+    <string name="logs_clear_confirm">Clear all log entries?</string>
+    <string name="logs_all">All</string>
+
+    <!-- About -->
+    <string name="about_title">About FireEmu</string>
+    <string name="about_version">Version 0.0.0.1</string>
+    <string name="about_body">FireEmu is an open-source Firefox OS (Boot to Gecko) emulator for Android. It imports and verifies genuine B2G system images, then executes them with a native system-emulation core — it does not simulate the Firefox OS interface.
+\n\nFirefox OS, Boot to Gecko, Gecko and Gaia are Mozilla projects, used here under Mozilla's licences. FireEmu is not affiliated with or endorsed by Mozilla. No Mozilla firmware is bundled with this app; you supply your own legally-obtained images.</string>
+    <string name="about_status_title">Honest status</string>
+    <string name="about_status_body">• Firmware import, hashing, detection and compatibility checks: implemented and unit-tested.
+• My Devices, settings, virtual-hardware catalogue, file manager host side, logs: implemented.
+• Executing a guest needs the QEMU-based native core (libfireemu_core.so). The default build links an interface stub that reports itself as not linked, so FireEmu shows instructions instead of a fake boot.
+• No Firefox OS version is listed as supported until a genuine image has boot-tested successfully.</string>
+    <string name="about_licence_title">Licence</string>
+    <string name="about_licence_body">FireEmu application code: Apache License 2.0. Mozilla B2G/Gecko/Gaia components, when used, remain under the Mozilla Public License 2.0. Third-party notices are included in the repository (NOTICE.md).</string>
+
+    <!-- Errors / misc -->
+    <string name="error_generic">Something went wrong. See Logs &amp; Diagnostics for details.</string>
+    <string name="status_ready_for_boot_test">Ready for boot test (not yet boot-verified)</string>
+    <string name="status_blocked">Blocked</string>
+    <string name="status_needs_attention">Needs attention</string>
+    <string name="status_boot_verified">Boot-verified</string>
+    <string name="bytes_format">%1$s</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android-12 auto-backup: keep preferences, never back up firmware images. -->
+<full-backup-content>
+    <exclude domain="file" path="firmware/" />
+    <exclude domain="file" path="fxos-apps/" />
+    <exclude domain="database" path="." />
+</full-backup-content>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Cache files are used for log export sharing. -->
+    <cache-path name="shared" path="shared/" />
+    <!-- Firmware backups are staged in cache before the user picks a destination via SAF. -->
+    <cache-path name="staging" path="staging/" />
+</paths>
