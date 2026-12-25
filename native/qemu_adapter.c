@@ -386,7 +386,11 @@ static void *engine_loop_thread(void *opaque)
      * and qemu_main_loop manages the BQL internally (released while
      * polling events). Mirror upstream main.c: run the loop, then clean
      * up — no manual lock juggling. */
+    fprintf(stderr, "FE-DEBUG loop thread: calling qemu_main_loop\n");
+    fflush(stderr);
     int status = qemu_main_loop();
+    fprintf(stderr, "FE-DEBUG loop thread: qemu_main_loop returned %d\n", status);
+    fflush(stderr);
     if (fe_console) {
         unregister_displaychangelistener(&fe_dcl);
     }
@@ -406,7 +410,11 @@ static void *engine_loop_thread(void *opaque)
 static void *engine_init_thread(void *opaque)
 {
     EngineConfig *cfg = opaque;
+    fprintf(stderr, "FE-DEBUG init thread: calling qemu_init (argc=%d)\n", cfg->argc);
+    fflush(stderr);
     qemu_init(cfg->argc, cfg->argv);
+    fprintf(stderr, "FE-DEBUG init thread: qemu_init returned\n");
+    fflush(stderr);
 
     /* Register the display listener before the main loop starts (the
      * loop thread is only spawned below, so no concurrency yet). In
@@ -421,6 +429,8 @@ static void *engine_init_thread(void *opaque)
         register_displaychangelistener(&fe_dcl);
         bql_unlock();
     }
+    fprintf(stderr, "FE-DEBUG init thread: console=%p listener done\n", (void *)fe_console);
+    fflush(stderr);
 
     /* QEMU consumed kernel/ramdisk files during init; remove temps. */
     if (cfg->split.kernel_path) {
@@ -442,6 +452,8 @@ static void *engine_init_thread(void *opaque)
     }
     pthread_detach(loop_thread);
 
+    fprintf(stderr, "FE-DEBUG init thread: loop spawned, setting RUNNING\n");
+    fflush(stderr);
     fe_set_state(FE_RUNNING);
     return NULL;
 }
