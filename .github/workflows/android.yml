@@ -32,39 +32,48 @@ jobs:
           echo "::warning::cmdline-tools found: $FOUND"
           echo "::warning::PATH=$PATH" | cut -c1-400
 
-      # GitHub ubuntu runners preinstall the Android SDK + cmdline-tools.
-      # Discover the real SDK root instead of assuming env vars, install
-      # the pinned packages with that sdkmanager, and export ANDROID_HOME
-      # so Gradle/AGP finds the same root.
+      # Install a fresh, pinned cmdline-tools into a writable SDK root
+      # under RUNNER_TEMP instead of depending on the runner image's
+      # preinstalled SDK layout. ANDROID_HOME is then exported so
+      # Gradle/AGP uses exactly this root.
       - name: Install SDK packages (platform 35, build-tools, NDK, CMake)
         run: |
-          SDK_ROOT=""
-          for d in "$ANDROID_HOME" "$ANDROID_SDK_ROOT" /usr/local/lib/android/sdk; do
-            if [ -n "$d" ] && [ -x "$d/cmdline-tools/latest/bin/sdkmanager" ]; then
-              SDK_ROOT="$d"
-              break
-            fi
-          done
-          if [ -z "$SDK_ROOT" ]; then
-            for d in "$ANDROID_HOME" "$ANDROID_SDK_ROOT" /usr/local/lib/android/sdk; do
-              [ -n "$d" ] && [ -x "$d/cmdline-tools/bin/sdkmanager" ] && SDK_ROOT="$d"
-            done
+          set +e
+          PRE="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$PRE" ]; then
+            OUT=$("$PRE" --version 2>&1)
+            echo "::warning::preinstalled sdkmanager --version exit=$? out=[$(echo "$OUT" | head -2 | tr '\n' ' ' | cut -c1-200)]"
+          else
+            echo "::warning::preinstalled sdkmanager not executable at $PRE :: $(ls -la "$(dirname "$PRE")" 2>&1 | head -4 | tr '\n' ' ' | cut -c1-300)"
           fi
-          if [ -z "$SDK_ROOT" ]; then
-            echo "::error::No sdkmanager found under any candidate SDK root."
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip || {
+            echo "::error::cmdline-tools download failed"
             exit 1
-          fi
-          echo "Using SDK root: $SDK_ROOT"
+          }
+          unzip -qo /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools" || {
+            echo "::error::cmdline-tools unzip failed"
+            exit 1
+          }
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1
+          install_pkg() {
+            echo "Installing: $*"
+            "$SDKM" --sdk_root="$SDK_ROOT" "$@" > /tmp/sdk-install.log 2>&1
+            CODE=$?
+            if [ $CODE -ne 0 ]; then
+              echo "::error::sdkmanager $* failed (exit $CODE): $(tail -6 /tmp/sdk-install.log | tr '\n' ' ' | cut -c1-500)"
+              exit 1
+            fi
+          }
+          install_pkg "platforms;android-35" "build-tools;35.0.0"
+          install_pkg "ndk;27.1.11616901"
+          install_pkg "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKM" ] || SDKM="$SDK_ROOT/cmdline-tools/bin/sdkmanager"
-          "$SDKM" --version
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
-          "$SDKM" "ndk;27.1.11616901"
-          "$SDKM" "cmake;3.22.1"
-          "$SDKM" --list_installed | head -30
+          "$SDKM" --sdk_root="$SDK_ROOT" --list_installed | head -30
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
