@@ -181,7 +181,7 @@ jobs:
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep 'PROCSTATE' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-750) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep 'PROCSTATE' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-1150) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."

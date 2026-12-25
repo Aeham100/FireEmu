@@ -134,10 +134,16 @@ int main(int argc, char **argv)
     check("start returns OK", strncmp(started_copy, "OK:", 3) == 0);
     if (failures) {
         /* Diagnose a stalled engine start from inside the process:
-         * per-thread state + CPU time distinguishes spinning (R,
-         * growing utime) from sleeping (S). */
-        DIR *d = opendir("/proc/self/task");
-        if (d) {
+         * per-thread name/state/CPU/current-syscall, sampled twice so a
+         * spinning thread (R, growing utime) is distinguishable from a
+         * sleeping one (S). /proc/self needs no ptrace privileges. */
+        for (int sample = 0; sample < 2; sample++) {
+            if (sample) {
+                struct timespec nap = { .tv_sec = 2, .tv_nsec = 0 };
+                nanosleep(&nap, NULL);
+            }
+            DIR *d = opendir("/proc/self/task");
+            if (!d) break;
             struct dirent *e;
             while ((e = readdir(d)) != NULL) {
                 if (e->d_name[0] == '.') continue;
@@ -150,16 +156,31 @@ int main(int argc, char **argv)
                 fclose(f);
                 if (n == 0) continue;
                 buf[n] = '\0';
+                char *lp = strchr(buf, '(');
                 char *rp = strrchr(buf, ')');
-                if (!rp) continue;
+                if (!lp || !rp || rp <= lp) continue;
+                char comm[128];
+                size_t clen = (size_t)(rp - lp - 1);
+                if (clen >= sizeof(comm)) clen = sizeof(comm) - 1;
+                memcpy(comm, lp + 1, clen);
+                comm[clen] = '\0';
                 char state = '?';
                 unsigned long utime = 0, stime = 0;
                 sscanf(rp + 2, "%c %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %lu %lu",
                        &state, &utime, &stime);
-                printf("PROCSTATE tid=%s state=%c utime=%lu stime=%lu\n",
-                       e->d_name, state, utime, stime);
+                char syscall_buf[256] = "";
+                snprintf(path, sizeof(path), "/proc/self/task/%s/syscall", e->d_name);
+                f = fopen(path, "r");
+                if (f) {
+                    size_t m = fread(syscall_buf, 1, sizeof(syscall_buf) - 1, f);
+                    syscall_buf[m] = '\0';
+                    fclose(f);
+                }
+                printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
+                       sample, e->d_name, comm, state, utime, stime, syscall_buf);
             }
             closedir(d);
+            fflush(stdout);
         }
         fflush(stdout);
         _exit(1);
