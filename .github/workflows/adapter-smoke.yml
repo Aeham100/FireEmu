@@ -135,13 +135,14 @@ jobs:
             # a stub member pulled mid-group collides with the real loose
             # objects. Rebuild it without stub members.
             LIBS2=()
+            WORK="$PWD"
             for l in "${LIBS[@]}"; do
               case "$l" in
                 *qemuutil*)
                   b="$(basename "$l")"
-                  rm -rf "$PWD/nostubs/$b.d"; mkdir -p "$PWD/nostubs/$b.d"
-                  (cd "$PWD/nostubs/$b.d" && ar x "$PWD/$l" && rm -f stubs_*.o && ar rcs "$PWD/nostubs/$b" *.o)
-                  LIBS2+=("$PWD/nostubs/$b")
+                  rm -rf "$WORK/nostubs/$b.d"; mkdir -p "$WORK/nostubs/$b.d"
+                  (cd "$WORK/nostubs/$b.d" && ar x "$WORK/$l" && rm -f stubs_*.o && ar rcs "$WORK/nostubs/$b" *.o)
+                  LIBS2+=("$WORK/nostubs/$b")
                   echo "DIAG stubs-filtered: $l"
                   ;;
                 *) LIBS2+=("$l") ;;
