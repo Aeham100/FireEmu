@@ -113,7 +113,7 @@
 
     <!-- Emulator screen -->
     <string name="emulator_title">Firefox OS guest</string>
-    <string name="emulator_display_placeholder">The guest display appears here when a linked native core is running the guest.\n\nFireEmu never draws a fake Firefox OS screen: this area stays empty until the real B2G system is executing.</string>
+    <string name="emulator_display_placeholder">"The guest display appears here when a linked native core is running the guest.\n\nFireEmu never draws a fake Firefox OS screen: this area stays empty until the real B2G system is executing."</string>
     <string name="emulator_state_stopped">Stopped</string>
     <string name="emulator_state_starting">Starting…</string>
     <string name="emulator_state_running">Running</string>
@@ -170,13 +170,9 @@
     <!-- About -->
     <string name="about_title">About FireEmu</string>
     <string name="about_version">Version 0.0.0.1</string>
-    <string name="about_body">FireEmu is an open-source Firefox OS (Boot to Gecko) emulator for Android. It imports and verifies genuine B2G system images, then executes them with a native system-emulation core — it does not simulate the Firefox OS interface.
-\n\nFirefox OS, Boot to Gecko, Gecko and Gaia are Mozilla projects, used here under Mozilla's licences. FireEmu is not affiliated with or endorsed by Mozilla. No Mozilla firmware is bundled with this app; you supply your own legally-obtained images.</string>
+    <string name="about_body">"FireEmu is an open-source Firefox OS (Boot to Gecko) emulator for Android. It imports and verifies genuine B2G system images, then executes them with a native system-emulation core — it does not simulate the Firefox OS interface. \n\nFirefox OS, Boot to Gecko, Gecko and Gaia are Mozilla projects, used here under Mozilla's licences. FireEmu is not affiliated with or endorsed by Mozilla. No Mozilla firmware is bundled with this app; you supply your own legally-obtained images."</string>
     <string name="about_status_title">Honest status</string>
-    <string name="about_status_body">• Firmware import, hashing, detection and compatibility checks: implemented and unit-tested.
-• My Devices, settings, virtual-hardware catalogue, file manager host side, logs: implemented.
-• Executing a guest needs the QEMU-based native core (libfireemu_core.so). The default build links an interface stub that reports itself as not linked, so FireEmu shows instructions instead of a fake boot.
-• No Firefox OS version is listed as supported until a genuine image has boot-tested successfully.</string>
+    <string name="about_status_body">"• Firmware import, hashing, detection and compatibility checks: implemented and unit-tested.\n• My Devices, settings, virtual-hardware catalogue, file manager host side, logs: implemented.\n• Executing a guest needs the QEMU-based native core (libfireemu_core.so). The default build links an interface stub that reports itself as not linked, so FireEmu shows instructions instead of a fake boot.\n• No Firefox OS version is listed as supported until a genuine image has boot-tested successfully."</string>
     <string name="about_licence_title">Licence</string>
     <string name="about_licence_body">FireEmu application code: Apache License 2.0. Mozilla B2G/Gecko/Gaia components, when used, remain under the Mozilla Public License 2.0. Third-party notices are included in the repository (NOTICE.md).</string>
 

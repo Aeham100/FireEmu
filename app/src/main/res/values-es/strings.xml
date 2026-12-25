@@ -99,7 +99,7 @@
     <string name="apps_type_privileged">Aplicación privilegiada</string>
     <string name="apps_type_certified">Aplicación certificada (sistema)</string>
     <string name="emulator_title">Sistema invitado Firefox OS</string>
-    <string name="emulator_display_placeholder">La pantalla del sistema invitado aparece aquí cuando un núcleo nativo enlazado lo ejecuta.\n\nFireEmu nunca dibuja una pantalla falsa de Firefox OS: esta área permanece vacía hasta que el sistema B2G real se está ejecutando.</string>
+    <string name="emulator_display_placeholder">"La pantalla del sistema invitado aparece aquí cuando un núcleo nativo enlazado lo ejecuta.\n\nFireEmu nunca dibuja una pantalla falsa de Firefox OS: esta área permanece vacía hasta que el sistema B2G real se está ejecutando."</string>
     <string name="emulator_state_stopped">Detenido</string>
     <string name="emulator_state_starting">Iniciando…</string>
     <string name="emulator_state_running">En ejecución</string>
@@ -146,9 +146,9 @@
     <string name="logs_all">Todos</string>
     <string name="about_title">Acerca de FireEmu</string>
     <string name="about_version">Versión 0.0.0.1</string>
-    <string name="about_body">FireEmu es un emulador de código abierto de Firefox OS (Boot to Gecko) para Android. Importa y verifica imágenes reales de B2G y las ejecuta con un núcleo nativo de emulación de sistemas: no simula la interfaz de Firefox OS.\n\nFirefox OS, Boot to Gecko, Gecko y Gaia son proyectos de Mozilla, utilizados aquí bajo las licencias de Mozilla. FireEmu no está afiliado a Mozilla ni cuenta con su respaldo. Esta app no incluye firmware de Mozilla; tú aportas tus propias imágenes obtenidas legalmente.</string>
+    <string name="about_body">"FireEmu es un emulador de código abierto de Firefox OS (Boot to Gecko) para Android. Importa y verifica imágenes reales de B2G y las ejecuta con un núcleo nativo de emulación de sistemas: no simula la interfaz de Firefox OS.\n\nFirefox OS, Boot to Gecko, Gecko y Gaia son proyectos de Mozilla, utilizados aquí bajo las licencias de Mozilla. FireEmu no está afiliado a Mozilla ni cuenta con su respaldo. Esta app no incluye firmware de Mozilla; tú aportas tus propias imágenes obtenidas legalmente."</string>
     <string name="about_status_title">Estado honesto</string>
-    <string name="about_status_body">• Importación, hash, detección y comprobaciones de compatibilidad de firmware: implementados y probados unitariamente.\n• Dispositivos, ajustes, catálogo de hardware virtual, lado del host del gestor de archivos y registros: implementados.\n• Ejecutar un sistema invitado requiere el núcleo nativo basado en QEMU (libfireemu_core.so). La compilación predeterminada enlaza un stub que se reporta como no enlazado: FireEmu muestra instrucciones en lugar de un arranque falso.\n• Ninguna versión de Firefox OS se declara compatible hasta que una imagen genuina supere una prueba de arranque.</string>
+    <string name="about_status_body">"• Importación, hash, detección y comprobaciones de compatibilidad de firmware: implementados y probados unitariamente.\n• Dispositivos, ajustes, catálogo de hardware virtual, lado del host del gestor de archivos y registros: implementados.\n• Ejecutar un sistema invitado requiere el núcleo nativo basado en QEMU (libfireemu_core.so). La compilación predeterminada enlaza un stub que se reporta como no enlazado: FireEmu muestra instrucciones en lugar de un arranque falso.\n• Ninguna versión de Firefox OS se declara compatible hasta que una imagen genuina supere una prueba de arranque."</string>
     <string name="about_licence_title">Licencia</string>
     <string name="about_licence_body">Código de la aplicación FireEmu: Apache License 2.0. Los componentes B2G/Gecko/Gaia de Mozilla permanecen bajo la Mozilla Public License 2.0. Los avisos de terceros están en el repositorio (NOTICE.md).</string>
     <string name="error_generic">Algo salió mal. Consulta Registros y diagnóstico para más detalles.</string>

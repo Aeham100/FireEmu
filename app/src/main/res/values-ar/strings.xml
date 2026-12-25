@@ -99,7 +99,7 @@
     <string name="apps_type_privileged">تطبيق مميز</string>
     <string name="apps_type_certified">تطبيق معتمد (نظام)</string>
     <string name="emulator_title">ضيف Firefox OS</string>
-    <string name="emulator_display_placeholder">تظهر شاشة الضيف هنا عندما تشغّل نواة أصلية مرتبطة النظام.\n\nلا يرسم FireEmu أبدًا شاشة Firefox OS مزيفة: تبقى هذه المنطقة فارغة حتى يعمل نظام B2G الحقيقي.</string>
+    <string name="emulator_display_placeholder">"تظهر شاشة الضيف هنا عندما تشغّل نواة أصلية مرتبطة النظام.\n\nلا يرسم FireEmu أبدًا شاشة Firefox OS مزيفة: تبقى هذه المنطقة فارغة حتى يعمل نظام B2G الحقيقي."</string>
     <string name="emulator_state_stopped">متوقف</string>
     <string name="emulator_state_starting">جارٍ البدء…</string>
     <string name="emulator_state_running">يعمل</string>
@@ -146,9 +146,9 @@
     <string name="logs_all">الكل</string>
     <string name="about_title">حول FireEmu</string>
     <string name="about_version">الإصدار 0.0.0.1</string>
-    <string name="about_body">FireEmu محاكٍ مفتوح المصدر لنظام Firefox OS (Boot to Gecko) على Android. يستورد صور نظام B2G أصلية ويتحقق منها ثم يشغّلها بنواة محاكاة نظام أصلية — ولا يحاكي واجهة Firefox OS.\n\nFirefox OS وBoot to Gecko وGecko وGaia مشاريع Mozilla، وتُستخدم هنا بموجب تراخيص Mozilla. FireEmu غير تابع لـ Mozilla ولا معتمد من قبلها. لا يتضمن هذا التطبيق أي برنامج ثابت من Mozilla؛ أنت توفّر صورك التي حصلت عليها قانونيًا.</string>
+    <string name="about_body">"FireEmu محاكٍ مفتوح المصدر لنظام Firefox OS (Boot to Gecko) على Android. يستورد صور نظام B2G أصلية ويتحقق منها ثم يشغّلها بنواة محاكاة نظام أصلية — ولا يحاكي واجهة Firefox OS.\n\nFirefox OS وBoot to Gecko وGecko وGaia مشاريع Mozilla، وتُستخدم هنا بموجب تراخيص Mozilla. FireEmu غير تابع لـ Mozilla ولا معتمد من قبلها. لا يتضمن هذا التطبيق أي برنامج ثابت من Mozilla؛ أنت توفّر صورك التي حصلت عليها قانونيًا."</string>
     <string name="about_status_title">الحالة بصراحة</string>
-    <string name="about_status_body">• استيراد البرنامج الثابت وتجزئته والتعرف عليه وفحوص التوافق: منفذة ومختبرة وحدويًا.\n• أجهزتي والإعدادات وكتالوج العتاد الافتراضي وجانب المضيف لمدير الملفات والسجلات: منفذة.\n• تشغيل ضيف يحتاج إلى نواة QEMU الأصلية (libfireemu_core.so). يربط البناء الافتراضي واجهة بديلة تعلن أنها غير مرتبطة، فيعرض FireEmu إرشادات بدل إقلاع مزيف.\n• لا يُدرج أي إصدار Firefox OS كمدعوم حتى تجتاز صورة أصلية اختبار إقلاع بنجاح.</string>
+    <string name="about_status_body">"• استيراد البرنامج الثابت وتجزئته والتعرف عليه وفحوص التوافق: منفذة ومختبرة وحدويًا.\n• أجهزتي والإعدادات وكتالوج العتاد الافتراضي وجانب المضيف لمدير الملفات والسجلات: منفذة.\n• تشغيل ضيف يحتاج إلى نواة QEMU الأصلية (libfireemu_core.so). يربط البناء الافتراضي واجهة بديلة تعلن أنها غير مرتبطة، فيعرض FireEmu إرشادات بدل إقلاع مزيف.\n• لا يُدرج أي إصدار Firefox OS كمدعوم حتى تجتاز صورة أصلية اختبار إقلاع بنجاح."</string>
     <string name="about_licence_title">الترخيص</string>
     <string name="about_licence_body">كود تطبيق FireEmu: رخصة Apache 2.0. تبقى مكونات Mozilla ‏B2G/Gecko/Gaia بموجب رخصة Mozilla Public License 2.0. إشعارات الأطراف الثالثة مشمولة في المستودع (NOTICE.md).</string>
     <string name="error_generic">حدث خطأ ما. راجع السجلات والتشخيص للتفاصيل.</string>
