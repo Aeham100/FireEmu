@@ -182,11 +182,12 @@ int main(int argc, char **argv)
                 }
                 printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
                        sample, e->d_name, comm, state, utime, stime, syscall_buf);
-                /* SIGSTOP the sleeping thread (unblockable), then scan
-                 * its stack from inside our own address space: qwords
-                 * pointing into exe/libc mappings are candidate return
-                 * addresses; the workflow resolves them via addr2line
-                 * (the binary only exists in CI). */
+                /* The sleeper is parked inside a syscall, so its user
+                 * stack is quiescent: scan it directly from our own
+                 * address space. Qwords pointing into exe/libc mappings
+                 * are candidate return addresses; the workflow resolves
+                 * them via addr2line (the binary only exists in CI).
+                 * (SIGSTOP is process-wide on Linux -- never use it.) */
                 if (sample == 0 && state == 'S') {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
@@ -206,9 +207,6 @@ int main(int argc, char **argv)
                         printf("STACKSCAN tid=%ld comm=%s sp=0x%lx pc=0x%lx\n",
                                tid, comm, sp, pc);
                         fflush(stdout);
-                        syscall(SYS_tgkill, getpid(), (int)tid, SIGSTOP);
-                        struct timespec nap = { .tv_sec = 0, .tv_nsec = 100000000L };
-                        nanosleep(&nap, NULL);
                         if (sp) {
                             unsigned long mstart[64], mend[64], moff[64];
                             char mtag[64][8];
@@ -250,7 +248,6 @@ int main(int argc, char **argv)
                                 close(memfd);
                             }
                         }
-                        syscall(SYS_tgkill, getpid(), (int)tid, SIGCONT);
                         fflush(stdout);
                     }
                 }
