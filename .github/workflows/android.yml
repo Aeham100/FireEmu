@@ -22,24 +22,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK (cmdline tools)
+      - name: Set up Android SDK (cmdline tools + packages)
         uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;27.1.11616901 cmake;3.22.1'
+          log-path: sdk-manager.log
 
-      - name: Install SDK packages (platform 35, build-tools, NDK, CMake)
+      - name: Verify SDK installation
         run: |
-          set -x
-          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          export ANDROID_HOME="$SDK_ROOT"
-          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/cmdline-tools/bin:$PATH"
-          sdkmanager --sdk_root="$SDK_ROOT" --version
-          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
-          sdkmanager --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
-          sdkmanager --sdk_root="$SDK_ROOT" "ndk;27.1.11616901" || \
-            sdkmanager --sdk_root="$SDK_ROOT" "ndk;27.1.11616901"
-          sdkmanager --sdk_root="$SDK_ROOT" "cmake;3.22.1"
-          sdkmanager --sdk_root="$SDK_ROOT" --list_installed | head -30
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          echo "sdkmanager: $(command -v sdkmanager || echo MISSING)"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" || true
+          sdkmanager --list_installed || true
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
