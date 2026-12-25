@@ -52,8 +52,8 @@ jobs:
             mkdir -p /tmp/qemu-gen/qapi /tmp/qemu-gen/qemu || exit 14
             ls -la scripts/qapi-gen.py scripts/qapi/ qapi/ui.json || exit 14
             python --version || exit 14
-            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/ui.json || exit 15
-            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi qapi/run-state.json || exit 16
+            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi -b qapi/ui.json || exit 15
+            python scripts/qapi-gen.py -o /tmp/qemu-gen/qapi -b qapi/run-state.json || exit 16
             cat > /tmp/qemu-gen/config-host.h <<'EOF'
           #pragma once
           #define CONFIG_POSIX 1
