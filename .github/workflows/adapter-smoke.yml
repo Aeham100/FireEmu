@@ -65,7 +65,7 @@ jobs:
               --disable-werror --disable-docs \
               --disable-gtk --disable-sdl --disable-vnc --disable-spice \
               --disable-curses --disable-slirp --disable-kvm --disable-xen \
-              --disable-curl --disable-glusterfs --disable-iscsi \
+              --disable-curl --disable-glusterfs \
               --disable-rbd --disable-smartcard --disable-usb-redir \
               --disable-opengl --disable-virglrenderer \
               --disable-capstone --disable-libnfs --disable-libssh \
