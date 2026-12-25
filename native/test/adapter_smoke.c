@@ -18,6 +18,7 @@
  * Android NDK cross-link (see native/build-qemu.sh).
  */
 
+#include <dirent.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -132,6 +133,35 @@ int main(int argc, char **argv)
     fflush(stdout);
     check("start returns OK", strncmp(started_copy, "OK:", 3) == 0);
     if (failures) {
+        /* Diagnose a stalled engine start from inside the process:
+         * per-thread state + CPU time distinguishes spinning (R,
+         * growing utime) from sleeping (S). */
+        DIR *d = opendir("/proc/self/task");
+        if (d) {
+            struct dirent *e;
+            while ((e = readdir(d)) != NULL) {
+                if (e->d_name[0] == '.') continue;
+                char path[512];
+                snprintf(path, sizeof(path), "/proc/self/task/%s/stat", e->d_name);
+                FILE *f = fopen(path, "r");
+                if (!f) continue;
+                char buf[1024];
+                size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+                fclose(f);
+                if (n == 0) continue;
+                buf[n] = '\0';
+                char *rp = strrchr(buf, ')');
+                if (!rp) continue;
+                char state = '?';
+                unsigned long utime = 0, stime = 0;
+                sscanf(rp + 2, "%c %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %lu %lu",
+                       &state, &utime, &stime);
+                printf("PROCSTATE tid=%s state=%c utime=%lu stime=%lu\n",
+                       e->d_name, state, utime, stime);
+            }
+            closedir(d);
+        }
+        fflush(stdout);
         _exit(1);
     }
 

@@ -175,14 +175,6 @@ jobs:
             ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
             > /tmp/adapter-smoke.log 2>&1 &
           SPID=$!
-          sleep 20
-          DRIVER_PID=$(pgrep -x adapter_smoke | head -1)
-          if [ -n "$DRIVER_PID" ]; then
-            echo "--- /proc thread states at 20s (driver $DRIVER_PID) ---" >> /tmp/adapter-smoke.log
-            for t in /proc/$DRIVER_PID/task/*; do
-              awk -v d=$t '{n=index($0,") "); s=substr($0,n+2); split(s,a," "); getline w < (d "/wchan"); printf "PROCSTATE %s state=%s utime=%s stime=%s wchan=%s\n", d, a[1], a[12], a[13], w}' $t/stat 2>/dev/null
-            done >> /tmp/adapter-smoke.log 2>&1 || true
-          fi
           wait $SPID
           CODE=$?
           cat /tmp/adapter-smoke.log
