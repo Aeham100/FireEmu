@@ -194,12 +194,14 @@ jobs:
               O=$(grep "tid=$tid map=exe" /tmp/stackoffs.txt | sed -E 's/.* off=0x([0-9a-f]+).*/0x\1/' | head -12 | tr '\n' ' ')
               [ -n "$O" ] && addr2line -e ./adapter_smoke -f -C $O >> /tmp/addr2line.txt 2>/dev/null
             done
+            BTO=$(grep -oE '\(\+0x[0-9a-f]+\)' /tmp/adapter-smoke.log | tr -d '()' | head -40 | tr '\n' ' ')
+            { echo "== BT ask =="; [ -n "$BTO" ] && addr2line -e ./adapter_smoke -f -C $BTO; } >> /tmp/addr2line.txt 2>/dev/null || true
           fi
           cat /tmp/adapter-smoke.log
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep -E 'PROCSTATE|STACKSCAN|STACKSP|BTTARGET' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-650) || STACK: $(tr '\n' '|' < /tmp/addr2line.txt 2>/dev/null | cut -c1-650) || BT: $(grep -A14 'BTTARGET' /tmp/adapter-smoke.log | tail -15 | tr '\n' '|' | cut -c1-850) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep -E 'PROCSTATE|STACKSCAN|STACKSP|BTTARGET' /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-650) || STACK: $(tr '\n' '|' < /tmp/addr2line.txt 2>/dev/null | cut -c1-450) || BT: $(tail -c 1150 /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-1150) || RAWBT: $(grep -A6 'BTTARGET' /tmp/adapter-smoke.log | tail -7 | tr '\n' '|' | cut -c1-450) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."

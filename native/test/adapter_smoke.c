@@ -293,11 +293,11 @@ int main(int argc, char **argv)
                 /* Running thread (likely the spinning init thread,
                  * SIGSEGV is unblocked even in QEMU-created threads):
                  * ask it to dump its own stack. */
-                if (sample == 0 && state == 'R') {
+                if (state == 'R') {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
-                        printf("BTTARGET tid=%ld comm=%s state=%c - asking for stack\n",
-                               tid, comm, state);
+                        printf("BTTARGET s%d tid=%ld comm=%s state=%c - asking for stack\n",
+                               sample, tid, comm, state);
                         fflush(stdout);
                         syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
                         struct timespec nap = { .tv_sec = 0, .tv_nsec = 300000000L };
