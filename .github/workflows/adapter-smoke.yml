@@ -1,0 +1,135 @@
+name: Adapter boot smoke (host QEMU)
+
+# Stronger than native-check.yml (which only syntax-checks the adapter):
+# this builds upstream QEMU 9.0.2 arm-softmmu for the *host*, links
+# native/qemu_adapter.c + the smoke driver against the resulting static
+# archives, and boots a tiny freestanding guest kernel (wrapped in a v0
+# boot.img by native/test/make_smoke_bootimg.py) on machine "virt".
+# The driver asserts: start OK, guest serial marker, pause/resume
+# semantics, stop reaching DEAD, and second-start refusal.
+#
+# Host build only: this validates the QEMU embedding (init/main-loop
+# threads, display listener, drives, -kernel via boot.img split). It
+# does NOT prove the Android NDK cross-link (native/build-qemu.sh).
+#
+# Every heavy step logs to a file and re-emits its tail as a ::error::
+# annotation on failure, so failures are readable without job logs.
+
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths:
+      - "native/**"
+      - "app/src/main/cpp/**"
+      - ".github/workflows/adapter-smoke.yml"
+  workflow_dispatch:
+
+jobs:
+  adapter-smoke:
+    name: Boot freestanding guest via adapter (host QEMU 9.0.2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            libglib2.0-dev libpixman-1-dev zlib1g-dev pkg-config \
+            gcc-arm-linux-gnueabi ninja-build python3 python3-pip
+
+      - name: Install meson (pinned)
+        run: |
+          python3 -m pip install --break-system-packages "meson==1.4.1" \
+            || python3 -m pip install --user "meson==1.4.1"
+          meson --version
+
+      - name: Fetch QEMU 9.0.2 sources
+        run: |
+          git clone --depth 1 --branch v9.0.2 \
+            https://github.com/qemu/qemu.git qemu-src
+          rm -rf qemu-src/.git
+          ls qemu-src/configure qemu-src/include/sysemu/sysemu.h
+
+      - name: Configure and build QEMU arm-softmmu (host)
+        run: |
+          set +e
+          (
+            set -x
+            mkdir -p qemu-build && cd qemu-build || exit 11
+            ../qemu-src/configure \
+              --target-list=arm-softmmu \
+              --disable-werror --disable-docs \
+              --disable-gtk --disable-sdl --disable-vnc --disable-spice \
+              --disable-curses --disable-slirp --disable-kvm --disable-xen \
+              --disable-curl --disable-glusterfs --disable-iscsi \
+              --disable-rbd --disable-smartcard --disable-usb-redir \
+              --disable-opengl --disable-virglrenderer \
+              --disable-capstone --disable-libnfs --disable-libssh \
+              || exit 12
+            ninja -j"$(nproc)" || exit 13
+            find . -name '*.a' | head -20
+          ) > /tmp/qemu-build.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            echo "::error::QEMU configure/build failed (exit $CODE): $(tail -c 1100 /tmp/qemu-build.log | tr '\n' '|' | cut -c1-1100)"
+            exit $CODE
+          fi
+          echo "QEMU built: $(find qemu-build -name '*.a' | wc -l) static archives"
+
+      - name: Build smoke guest kernel and boot.img
+        run: |
+          arm-linux-gnueabi-gcc -O2 -ffreestanding -nostdlib -fno-builtin \
+            -fno-stack-protector -march=armv7-a -mtune=cortex-a15 \
+            -T native/test/kernel.ld -o smoke-kernel.elf native/test/smoke_kernel.c
+          python3 native/test/make_smoke_bootimg.py smoke-kernel.elf smoke-boot.img
+
+      - name: Compile adapter + driver and link against QEMU archives
+        run: |
+          set +e
+          (
+            set -x
+            INC="-Iqemu-src/include -Iqemu-build -Iapp/src/main/cpp"
+            CFLAGS="$(pkg-config --cflags glib-2.0 pixman-1)"
+            gcc -O1 -g -std=gnu11 $INC $CFLAGS -c native/qemu_adapter.c -o adapter.o || exit 11
+            gcc -O1 -g -std=gnu11 -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o adapter_smoke.o || exit 12
+            LIBS="$(find qemu-build -name '*.a' | sort)"
+            gcc -O1 -g -pthread adapter_smoke.o adapter.o \
+              -Wl,--start-group $LIBS -Wl,--end-group \
+              $(pkg-config --libs glib-2.0 pixman-1) -lz -lm -ldl \
+              -o adapter_smoke || exit 13
+            ls -la adapter_smoke
+          ) > /tmp/adapter-link.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            echo "::error::adapter compile/link failed (exit $CODE): $(grep -E 'error:|undefined' /tmp/adapter-link.log | head -10 | tr '\n' '|' | cut -c1-1100)"
+            exit $CODE
+          fi
+          echo "adapter_smoke linked against QEMU archives."
+
+      - name: Run adapter boot smoke test
+        run: |
+          set +e
+          mkdir -p smoke-work
+          timeout 240 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
+            > /tmp/adapter-smoke.log 2>&1
+          CODE=$?
+          cat /tmp/adapter-smoke.log
+          echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
+          tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
+          if [ $CODE -ne 0 ]; then
+            echo "::error::adapter_smoke failed (exit $CODE): $(tail -c 1100 /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-1100)"
+            exit $CODE
+          fi
+          echo "Adapter boot smoke test passed."
+
+      - name: Upload guest serial log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adapter-smoke-serial-log
+          path: smoke-work/userdata/qemu-serial.log
+          if-no-files-found: ignore
