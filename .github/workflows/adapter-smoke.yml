@@ -118,12 +118,25 @@ jobs:
               esac
             done
             echo "DIAG qlibs=${#QLIBS[@]}"
+            # Loose objects first (outside the group), then archives in a
+            # group: otherwise libqemuutil's stub objects (error-printf,
+            # monitor-core, ...) get pulled for symbols that the real
+            # loose objects also define -> multiple-definition errors.
+            OBJS=()
+            LIBS=()
+            for l in "${QREL[@]}"; do
+              case "$l" in
+                *.o) OBJS+=("$l") ;;
+                *) LIBS+=("$l") ;;
+              esac
+            done
+            echo "DIAG objs=${#OBJS[@]} libs=${#LIBS[@]}"
             set -x
             # --no-as-needed: Ubuntu gcc defaults to --as-needed, which can
             # drop libraries whose symbols are only referenced by members
             # pulled later (QOM object_* symbols needed by libqemuutil).
-            gcc -O1 -g -pthread adapter_smoke.o adapter.o \
-              -Wl,--no-as-needed -Wl,--start-group "${QREL[@]}" -Wl,--end-group \
+            gcc -O1 -g -pthread adapter_smoke.o adapter.o "${OBJS[@]}" \
+              -Wl,--no-as-needed -Wl,--start-group "${LIBS[@]}" -Wl,--end-group \
               $(pkg-config --libs glib-2.0 gio-unix-2.0 gmodule-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
             set +x
