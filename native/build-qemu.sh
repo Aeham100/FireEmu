@@ -414,11 +414,20 @@ echo "LINKDIAG linkline_len=${#QEMU_LINK_LINE} whole_archive=$(printf '%s' "$QEM
 printf '%s\n' "$QEMU_LINK_LINE" | tr -d '"' | tr ' \t' '\n' | grep -E '^/.*\.a$' | sort -u | while IFS= read -r abs; do
   stage_archive "$abs" lib-sysroot
 done
-find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' | while IFS= read -r f; do
-  case "$f" in
-    */tests/*) echo "LINKDIAG skip test archive: $f"; continue ;;
+# Meson's link_whole libraries are linked as loose objects, not
+# archives (the 38KB link line has ~900 .o operands and almost no .a).
+# Pack each <lib>.a.p object directory into <lib>.a for CMake.
+mkdir -p "$BUILD_DIR/lib"
+find "$BUILD_DIR/qemu-out-$ABI" -type d -name '*.a.p' | while IFS= read -r d; do
+  case "$d" in
+    */tests/*) echo "LINKDIAG skip test objects: $d"; continue ;;
   esac
-  stage_archive "$f" lib
+  name="$(basename "$d" .p)"
+  dest="$(realpath -m "$BUILD_DIR/lib/$name")"
+  rel="${d#$BUILD_DIR/qemu-out-$ABI/}"
+  ( cd "$BUILD_DIR/qemu-out-$ABI" && find "$rel" -name '*.o' -print0 | xargs -0 "$AR" rcs "$dest" ) \
+    || { echo "error: failed to pack objects from $d" >&2; exit 1; }
+  echo "LINKDIAG packed $name ($(find "$d" -name '*.o' | wc -l) objects)"
 done
 find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f" lib-sysroot; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
