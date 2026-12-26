@@ -174,76 +174,9 @@ static void bt_install(void)
     sigaction(SIGSEGV, &sa, NULL);
 }
 
-/* Diagnostic sampler: a forked child (independent of the main thread,
- * which blocks in fireemu_qemu_start) that every 5s prints each parent
- * thread's state/syscall and asks it for a SIGSEGV stack dump. Writes
- * via dprintf() to avoid duplicating the parent's buffered stdout. */
-static void sampler_child(pid_t target)
-{
-    for (int round = 0; round < 34; round++) {
-        struct timespec nap = { .tv_sec = 5, .tv_nsec = 0 };
-        nanosleep(&nap, NULL);
-        if (kill(target, 0) != 0) {
-            break;
-        }
-        char taskdir[128];
-        snprintf(taskdir, sizeof(taskdir), "/proc/%d/task", (int)target);
-        DIR *d = opendir(taskdir);
-        if (!d) continue;
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_name[0] == '.') continue;
-            long tid = atol(e->d_name);
-            if (tid == (long)target) continue;
-            char path[512];
-            snprintf(path, sizeof(path), "%s/%s/stat", taskdir, e->d_name);
-            FILE *f = fopen(path, "r");
-            if (!f) continue;
-            char buf[1024];
-            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-            fclose(f);
-            if (!n) continue;
-            buf[n] = '\0';
-            char *rp = strrchr(buf, ')');
-            if (!rp) continue;
-            char state = '?';
-            sscanf(rp + 2, "%c", &state);
-            char sysbuf[64] = "";
-            snprintf(path, sizeof(path), "%s/%s/syscall", taskdir, e->d_name);
-            f = fopen(path, "r");
-            if (f) {
-                char tmp[64];
-                if (fgets(tmp, sizeof(tmp), f)) {
-                    size_t m = strcspn(tmp, " \n");
-                    memcpy(sysbuf, tmp, m);
-                    sysbuf[m] = '\0';
-                }
-                fclose(f);
-            }
-            dprintf(STDOUT_FILENO, "WD t=%ds tid=%ld state=%c sys=%s\n",
-                    (round + 1) * 5, tid, state, sysbuf);
-            if (state == 'R' || state == 'S') {
-                dprintf(STDOUT_FILENO, "WDASK t=%ds tid=%ld state=%c\n",
-                        (round + 1) * 5, tid, state);
-                syscall(SYS_tgkill, target, (int)tid, SIGSEGV);
-                struct timespec shortn = { .tv_sec = 0, .tv_nsec = 250000000L };
-                nanosleep(&shortn, NULL);
-            }
-        }
-        closedir(d);
-    }
-    _exit(0);
-}
-
 int main(int argc, char **argv)
 {
     bt_install();
-    {
-        pid_t par = fork();
-        if (par == 0) {
-            sampler_child(getppid());
-        }
-    }
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
         return 2;
