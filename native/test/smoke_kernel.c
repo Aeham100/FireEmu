@@ -763,43 +763,29 @@ static void inp_notify(void)
                                  inp_notify_off * inp_notify_mult) = 0;
 }
 
-static void input_smoke_test(void)
+/* Set up one virtio-input device (keyboard or tablet subtype) at
+ * devfn, post event buffers and poll until a key and/or abs-pointer
+ * event arrives or the idle-spin cap expires. Returns flags:
+ * 1 = KEY_A seen, 2 = ABS_X+ABS_Y seen. */
+static int input_run_one(unsigned int devfn)
 {
-    unsigned int devfn;
-    unsigned int found = 0;
     unsigned int bar_bases[6];
     struct virtio_cap common, notify, device_cfg;
     volatile unsigned char *ccfg;
-    unsigned int f0, f1;
+    unsigned int f1;
     unsigned int zi;
     unsigned int nbuf;
     unsigned short seen = 0;
     unsigned int spins = 0;
     unsigned int ev_prints = 0;
     int key_ok = 0, seen_x = 0, seen_y = 0, ptr_ok = 0;
+    int flags = 0;
     int i;
 
-    uart_puts("INPUT: scanning PCI\n");
-    for (devfn = 0; devfn < 0x100u && !found; devfn++) {
-        volatile unsigned int *cfg = pcicfg(devfn, 0);
-        unsigned int id = cfg[0];
-        unsigned int vendor = id & 0xFFFFu;
-        unsigned int device = id >> 16;
-        /* Modern virtio-input PCI id 0x1052 (transitional 0x1012). */
-        if (vendor == 0x1AF4u && (device == 0x1052u || device == 0x1012u)) {
-            found = devfn + 1u;
-            uart_puts("INPUT: virtio-input device ");
-            uart_puthex(device);
-            uart_puts(" at devfn ");
-            uart_puthex(devfn);
-            uart_puts("\n");
-        }
-    }
-    if (!found) {
-        uart_puts("INPUTFAIL: no virtio-input-pci found\n");
-        return;
-    }
-    devfn = found - 1u;
+    inp_notify_mult = 1;
+    uart_puts("INPUT: device at devfn ");
+    uart_puthex(devfn);
+    uart_puts("\n");
 
     for (i = 0; i < 6; i++) {
         bar_bases[i] = 0;
@@ -822,7 +808,7 @@ static void input_smoke_test(void)
         !find_virtio_cap(devfn, 2, &notify, bar_bases) ||
         !find_virtio_cap(devfn, 4, &device_cfg, bar_bases)) {
         uart_puts("INPUTFAIL: virtio caps missing\n");
-        return;
+        return 0;
     }
     {
         volatile unsigned char *ncap =
@@ -849,20 +835,13 @@ static void input_smoke_test(void)
         }
         if (ICC8(0x14) != 0) {
             uart_puts("INPUTFAIL: reset stuck\n");
-            return;
+            return 0;
         }
     }
     ICC8(0x14) = 1;
     ICC8(0x14) |= 2;
-    ICC32(0x00) = 0;
-    f0 = ICC32(0x04);
     ICC32(0x00) = 1;
     f1 = ICC32(0x04);
-    uart_puts("INPUT: features f0=");
-    uart_puthex(f0);
-    uart_puts(" f1=");
-    uart_puthex(f1);
-    uart_puts("\n");
     ICC32(0x08) = 0;
     ICC32(0x0C) = 0;
     ICC32(0x08) = 1;
@@ -870,24 +849,17 @@ static void input_smoke_test(void)
     ICC8(0x14) |= 4;
     if ((ICC8(0x14) & 4) == 0) {
         uart_puts("INPUTFAIL: FEATURES_OK rejected\n");
-        return;
+        return 0;
     }
 
-    /* Explicitly zero queue structures (do not trust .bss). */
     {
         unsigned int *wp;
         wp = (unsigned int *)inp_desc;
-        for (zi = 0; zi < sizeof(inp_desc) / 4u; zi++) {
-            wp[zi] = 0;
-        }
+        for (zi = 0; zi < sizeof(inp_desc) / 4u; zi++) { wp[zi] = 0; }
         wp = (unsigned int *)&inp_avail;
-        for (zi = 0; zi < sizeof(inp_avail) / 4u; zi++) {
-            wp[zi] = 0;
-        }
+        for (zi = 0; zi < sizeof(inp_avail) / 4u; zi++) { wp[zi] = 0; }
         wp = (unsigned int *)&inp_used;
-        for (zi = 0; zi < sizeof(inp_used) / 4u; zi++) {
-            wp[zi] = 0;
-        }
+        for (zi = 0; zi < sizeof(inp_used) / 4u; zi++) { wp[zi] = 0; }
         for (zi = 0; zi < sizeof(inp_events) / 4u; zi++) {
             ((unsigned int *)inp_events)[zi] = 0;
         }
@@ -899,7 +871,7 @@ static void input_smoke_test(void)
         uart_puts("INPUTFAIL: eventq size ");
         uart_puthex(inp_qsize);
         uart_puts("\n");
-        return;
+        return 0;
     }
     *(volatile unsigned long long *)(ccfg + 0x20) =
         (unsigned long long)(unsigned int)inp_desc;
@@ -918,24 +890,20 @@ static void input_smoke_test(void)
                       notify.offset;
     inp_notify_off = ICC16(0x1E);
     ICC8(0x14) |= 8; /* DRIVER_OK */
-    uart_puts("INPUT: qsize=");
-    uart_puthex(inp_qsize);
-    uart_puts("\n");
 
-    /* Probe device config: EV_KEY bitmap size, EV_ABS/ABS_X range. */
     {
         volatile unsigned char *dcfg = (volatile unsigned char *)(
             (volatile unsigned char *)device_cfg.bar_base +
             device_cfg.offset);
         unsigned int sz;
-        dcfg[0] = 0; /* select = first code */
-        dcfg[1] = 1; /* subsys = EV_KEY */
+        dcfg[0] = 0;
+        dcfg[1] = 1; /* EV_KEY */
         __asm__ volatile("dsb" ::: "memory");
         sz = *(volatile unsigned short *)(dcfg + 130);
         uart_puts("INPUT: evkey size=");
         uart_puthex(sz);
-        dcfg[0] = 0; /* select = ABS_X */
-        dcfg[1] = 3; /* subsys = EV_ABS */
+        dcfg[0] = 0;
+        dcfg[1] = 3; /* EV_ABS */
         __asm__ volatile("dsb" ::: "memory");
         sz = *(volatile unsigned short *)(dcfg + 130);
         uart_puts(" abs size=");
@@ -945,10 +913,10 @@ static void input_smoke_test(void)
         uart_puts("\n");
     }
 
-    /* Post initial event buffers (device -> guest WRITE descriptors). */
     nbuf = inp_qsize < 16u ? inp_qsize : 16u;
     for (zi = 0; zi < nbuf; zi++) {
-        inp_desc[zi].addr = (unsigned long long)(unsigned int)&inp_events[zi];
+        inp_desc[zi].addr =
+            (unsigned long long)(unsigned int)&inp_events[zi];
         inp_desc[zi].len = 8;
         inp_desc[zi].flags = DESC_F_WRITE;
         inp_desc[zi].next = 0;
@@ -959,7 +927,6 @@ static void input_smoke_test(void)
     inp_avail_tail = (unsigned short)nbuf;
     inp_notify();
 
-    uart_puts("INPUT: waiting\n");
     while (!key_ok || !ptr_ok) {
         if (inp_used.idx != seen) {
             unsigned int id =
@@ -982,36 +949,72 @@ static void input_smoke_test(void)
                 uart_puts("FIREEMU_SMOKE_INPUT_KEY_OK\n");
             }
             if (ev->type == 3) {
-                if (ev->code == 0u) {
-                    seen_x = 1;
-                }
-                if (ev->code == 1u) {
-                    seen_y = 1;
-                }
+                if (ev->code == 0u) { seen_x = 1; }
+                if (ev->code == 1u) { seen_y = 1; }
                 if (seen_x && seen_y && !ptr_ok) {
                     ptr_ok = 1;
                     uart_puts("FIREEMU_SMOKE_INPUT_PTR_OK\n");
                 }
             }
-            /* Repost the consumed buffer. */
             inp_avail.ring[inp_avail_tail & (inp_qsize - 1u)] =
                 (unsigned short)id;
             inp_avail_tail++;
             __asm__ volatile("dsb" ::: "memory");
             inp_avail.idx = inp_avail_tail;
             inp_notify();
-        } else if (++spins > 120000000u) {
+        } else if (++spins > 60000000u) {
             break;
         }
     }
 
-    if (key_ok && ptr_ok) {
+    if (key_ok) { flags |= 1; }
+    if (ptr_ok) { flags |= 2; }
+    uart_puts("INPUT: devfn done key=");
+    uart_puthex((unsigned int)key_ok);
+    uart_puts(" ptr=");
+    uart_puthex((unsigned int)ptr_ok);
+    uart_puts("\n");
+    return flags;
+}
+
+static void input_smoke_test(void)
+{
+    unsigned int devfns[2];
+    int nfound = 0;
+    int flags = 0;
+    unsigned int devfn;
+    int i;
+
+    uart_puts("INPUT: scanning PCI\n");
+    for (devfn = 0; devfn < 0x100u && nfound < 2; devfn++) {
+        volatile unsigned int *cfg = pcicfg(devfn, 0);
+        unsigned int id = cfg[0];
+        unsigned int vendor = id & 0xFFFFu;
+        unsigned int device = id >> 16;
+        /* virtio-input subtypes (keyboard/tablet) share type 18:
+         * PCI id 0x1052 modern (0x1012 transitional). */
+        if (vendor == 0x1AF4u && (device == 0x1052u || device == 0x1012u)) {
+            devfns[nfound++] = devfn;
+            uart_puts("INPUT: virtio-input devfn ");
+            uart_puthex(devfn);
+            uart_puts("\n");
+        }
+    }
+    if (!nfound) {
+        uart_puts("INPUTFAIL: no virtio keyboard/tablet found\n");
+        return;
+    }
+
+    uart_puts("INPUT: waiting\n");
+    for (i = 0; i < nfound; i++) {
+        flags |= input_run_one(devfns[i]);
+    }
+
+    if (flags == 3) {
         uart_puts("FIREEMU_SMOKE_INPUT_OK\n");
     } else {
-        uart_puts("INPUTFAIL: timeout key=");
-        uart_puthex((unsigned int)key_ok);
-        uart_puts(" ptr=");
-        uart_puthex((unsigned int)ptr_ok);
+        uart_puts("INPUTFAIL: flags=");
+        uart_puthex((unsigned int)flags);
         uart_puts("\n");
     }
 }
