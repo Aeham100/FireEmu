@@ -40,7 +40,21 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             libglib2.0-dev libpixman-1-dev zlib1g-dev libfdt-dev \
             libzstd-dev liblz4-dev libnuma-dev pkg-config \
-            gcc-arm-linux-gnueabi ninja-build python3 python3-pip gdb strace
+            gcc-arm-linux-gnueabi ninja-build python3 python3-pip gdb strace \
+            libslirp-dev
+
+      - name: Ensure pkg-config name "slirp" resolves (QEMU probe name)
+        run: |
+          PC=$(find /usr/lib -name 'libslirp.pc' 2>/dev/null | head -1)
+          echo "libslirp.pc at: $PC"
+          if [ -n "$PC" ] && [ ! -f "$(dirname "$PC")/slirp.pc" ]; then
+            sudo ln -sf "$PC" "$(dirname "$PC")/slirp.pc"
+          fi
+          pkg-config --exists slirp || {
+            echo "::error::pkg-config cannot find 'slirp' (libslirp packages: $(dpkg -l | grep -i slirp | head -3 | tr '\n' '|'))"
+            exit 1
+          }
+          echo "slirp: $(pkg-config --modversion slirp)"
 
       - name: Install meson (pinned)
         run: |

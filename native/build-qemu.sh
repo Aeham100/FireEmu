@@ -312,6 +312,37 @@ else
     -Dmips-dspr2=disabled
 fi
 
+# ---------------------------------------------------------------- libslirp
+# QEMU's user-mode networking backend ("-netdev user"). Built from
+# source: the cross pkg-config stage has no system libslirp, and
+# QEMU's meson subproject fallback would need a wrap download at
+# configure time (auto feature then silently disables slirp and the
+# "user" backend vanishes at runtime).
+SLIRP_VERSION="4.8.0"
+SLIRP_SRC="$BUILD_DIR/src/libslirp-$SLIRP_VERSION"
+if [ ! -f "$SLIRP_SRC/meson.build" ]; then
+  rm -rf "$SLIRP_SRC"
+  for tag in "v$SLIRP_VERSION" "$SLIRP_VERSION"; do
+    echo "==> Cloning libslirp $tag (gitlab.freedesktop.org)"
+    git clone --depth 1 --branch "$tag" \
+      https://gitlab.freedesktop.org/slirp/libslirp.git "$SLIRP_SRC" 2>&1 | tail -2 && break || rm -rf "$SLIRP_SRC"
+  done
+fi
+if [ ! -f "$SLIRP_SRC/meson.build" ]; then
+  echo "error: libslirp download failed (clone)" >&2; exit 1
+fi
+run_meson_build libslirp "$SLIRP_SRC" "$BUILD_DIR/libslirp-out-$ABI" \
+  -Dtests=disabled -Dman-pages=disabled
+# QEMU probes the pkg-config name "slirp"; libslirp installs libslirp.pc.
+if [ -f "$PKGDIR/libslirp.pc" ] && [ ! -f "$PKGDIR/slirp.pc" ]; then
+  cp "$PKGDIR/libslirp.pc" "$PKGDIR/slirp.pc"
+fi
+pkg-config --exists slirp || pkg-config --exists libslirp || {
+  echo "error: staged slirp not visible via pkg-config (PKG_CONFIG_LIBDIR=$PKG_CONFIG_LIBDIR)" >&2
+  exit 1
+}
+echo "==> Staged libslirp: $(pkg-config --modversion slirp 2>/dev/null || pkg-config --modversion libslirp)"
+
 pkg-config --exists glib-2.0 pixman-1 || {
   echo "error: staged glib-2.0/pixman-1 not visible via pkg-config (PKG_CONFIG_LIBDIR=$PKG_CONFIG_LIBDIR)" >&2
   exit 1
