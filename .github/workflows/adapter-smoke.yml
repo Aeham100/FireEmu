@@ -177,7 +177,7 @@ jobs:
             gcc -O1 -g -rdynamic -pthread adapter_smoke.o adapter.o "${OBJS[@]}" \
               -Wl,--whole-archive "${FA[@]}" -Wl,--no-whole-archive \
               -Wl,--no-as-needed -Wl,--start-group "${LIBS2[@]}" -Wl,--end-group \
-              $(pkg-config --libs glib-2.0 gio-unix-2.0 gmodule-2.0 pixman-1) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
+              $(pkg-config --libs glib-2.0 gio-unix-2.0 gmodule-2.0 pixman-1 slirp) -lz -lzstd -llz4 -lnuma -lfdt -lm -ldl $RPATHS \
               -o adapter_smoke || LINK_FAILED=1
             set +x
             [ -z "$LINK_FAILED" ] || exit 13

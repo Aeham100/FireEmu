@@ -331,8 +331,7 @@ fi
 if [ ! -f "$SLIRP_SRC/meson.build" ]; then
   echo "error: libslirp download failed (clone)" >&2; exit 1
 fi
-run_meson_build libslirp "$SLIRP_SRC" "$BUILD_DIR/libslirp-out-$ABI" \
-  -Dtests=disabled -Dman-pages=disabled
+run_meson_build libslirp "$SLIRP_SRC" "$BUILD_DIR/libslirp-out-$ABI"
 # QEMU probes the pkg-config name "slirp"; libslirp installs libslirp.pc.
 if [ -f "$PKGDIR/libslirp.pc" ] && [ ! -f "$PKGDIR/slirp.pc" ]; then
   cp "$PKGDIR/libslirp.pc" "$PKGDIR/slirp.pc"
