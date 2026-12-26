@@ -395,7 +395,24 @@ stage_archive() {
     cp -f "$src" "$dest"
   fi
 }
-find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -print0 | while IFS= read -r -d '' f; do stage_archive "$f" lib; done
+# Stage exactly the archives that link into qemu-system-arm (from its
+# ninja link command). A blind `find -name '*.a'` also copies test
+# archives (libtestqapi, libqos, ...) whose objects must NOT enter the
+# --whole-archive link (undefined test symbols, duplicate mains).
+QEMU_LINK_LINE="$(cd "$BUILD_DIR/qemu-out-$ABI" && ninja -t commands qemu-system-arm 2>/dev/null | grep -E ' -o qemu-system-arm( |$)' | head -1 || true)"
+if [ -z "$QEMU_LINK_LINE" ]; then
+  echo "error: qemu-system-arm link command not found via ninja -t commands" >&2
+  exit 1
+fi
+printf '%s\n' "$QEMU_LINK_LINE" | tr ' ' '\n' | grep -E '\.a$' | sort -u > "$BUILD_DIR/qemu-archives.txt"
+echo "==> Staging $(wc -l < "$BUILD_DIR/qemu-archives.txt") QEMU archives from the qemu-system-arm link line"
+while IFS= read -r rel; do
+  if [ ! -f "$BUILD_DIR/qemu-out-$ABI/$rel" ]; then
+    echo "error: linked archive missing from build tree: $rel" >&2
+    exit 1
+  fi
+  stage_archive "$BUILD_DIR/qemu-out-$ABI/$rel" lib
+done < "$BUILD_DIR/qemu-archives.txt"
 find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f" lib-sysroot; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
 if [ "$count" -eq 0 ]; then
