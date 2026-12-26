@@ -299,17 +299,33 @@ jobs:
             cp "$IMG" "$RAW"
           fi
           extract() {
+            # debugfs exits 0 even when the file is missing and may
+            # hand back a symlink's target path instead of contents,
+            # so verify the result is a non-empty ELF.
             debugfs -R "dump $1 $2" "$RAW" >> /tmp/dyn-harness.log 2>&1
+            [ -s "$2" ] && file "$2" | grep -q 'ELF'
           }
-          extract /system/bin/linker64 "$SYSROOT/system/bin/linker64" || {
+          extract_first() {
+            dest="$1"; shift
+            for p in "$@"; do
+              extract "$p" "$dest" && { echo "extracted $p"; return 0; }
+              rm -f "$dest"
+            done
+            return 1
+          }
+          extract_first "$SYSROOT/system/bin/linker64" \
+            /system/bin/linker64 /apex/com.android.runtime/bin/linker64 || {
             echo "::error::linker64 extraction failed: $(tail -c 800 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
           chmod +x "$SYSROOT/system/bin/linker64"
           file "$SYSROOT/system/bin/linker64"
           for lib in libc.so libm.so libdl.so liblog.so; do
-            extract "/system/lib64/$lib" "$SYSROOT/system/lib64/$lib" || {
+            extract_first "$SYSROOT/system/lib64/$lib" \
+              "/system/lib64/$lib" "/apex/com.android.runtime/lib64/bionic/$lib" || {
               echo "::error::extraction of $lib failed"; exit 1; }
           done
-          extract /system/lib64/libz.so "$SYSROOT/system/lib64/libz.so" || echo "::warning::libz.so not in image (continuing)"
+          extract_first "$SYSROOT/system/lib64/libz.so" \
+            /system/lib64/libz.so /apex/com.android.runtime/lib64/bionic/libz.so \
+            || echo "::warning::libz.so not in image (continuing)"
           cp "$SO" "$SYSROOT/system/lib64/libfireemu_core.so"
           ls -la "$SYSROOT/system/bin" "$SYSROOT/system/lib64"
           mkdir -p smoke-work-dyn
