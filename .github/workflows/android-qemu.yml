@@ -72,9 +72,10 @@ jobs:
           install_pkg "cmake;3.22.1"
           # arm64 system image: only used to extract the real Bionic
           # dynamic linker + libraries for the .so execution proof.
-          # API 29 still ships a classic "system" partition (API >= 30
-          # google_apis images use dynamic partitions in "super").
-          install_pkg "system-images;android-29;google_apis;arm64-v8a"
+          # API 28 predates dynamic partitions, so it still ships a
+          # classic "system" partition (newer google_apis images put
+          # it inside "super", which needs lpunpack to extract).
+          install_pkg "system-images;android-28;google_apis;arm64-v8a"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "NDK_DIR=$SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
@@ -266,7 +267,7 @@ jobs:
           # from the arm64 system image (version-matched), plus the .so.
           SYSROOT="$RUNNER_TEMP/bionic-sysroot"
           mkdir -p "$SYSROOT/system/bin" "$SYSROOT/system/lib64"
-          IMG="$ANDROID_HOME/system-images/android-29/google_apis/arm64-v8a/system.img"
+          IMG="$ANDROID_HOME/system-images/android-28/google_apis/arm64-v8a/system.img"
           [ -f "$IMG" ] || { echo "::error::arm64 system image not found at $IMG"; exit 1; }
           RAW="$RUNNER_TEMP/system-raw.img"
           if [ "$(head -c 3 "$IMG" | od -An -tx1 | tr -d ' ')" = "3aff26" ]; then
