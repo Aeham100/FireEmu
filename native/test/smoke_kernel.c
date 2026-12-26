@@ -178,11 +178,12 @@ static unsigned int find_virtio_cap(unsigned int devfn, unsigned char cfg_type,
         unsigned int bar = cap[4];
         if (cap_id == 0x09 && type == cfg_type && bar < 6u &&
             bar_bases[bar]) {
-            unsigned int lo = *(volatile unsigned int *)(cap + 8);
-            unsigned int hi = *(volatile unsigned int *)(cap + 12);
+            /* QEMU virtio-pci cap layout (16 bytes, notify cap 20):
+             * offset is le32 at +8, length is le32 at +12. The notify
+             * cap carries notify_off_multiplier (le32) at +16. */
             out->bar_base = bar_bases[bar];
-            out->offset = ((unsigned long long)hi << 32) | lo;
-            out->length = *(volatile unsigned int *)(cap + 16);
+            out->offset = *(volatile unsigned int *)(cap + 8);
+            out->length = *(volatile unsigned int *)(cap + 12);
             out->cfg_pos = pos;
             return 1;
         }
@@ -229,6 +230,7 @@ static unsigned char gpu_pixels[1024 * 768 * 4] __attribute__((aligned(8)));
 
 static volatile unsigned char *gpu_notify_base;
 static unsigned int gpu_notify_off;
+static unsigned int gpu_notify_multiplier = 1;
 static unsigned int gpu_queue_size;
 static unsigned short gpu_avail_idx;
 static unsigned short gpu_used_seen;
@@ -250,7 +252,8 @@ static void gpu_submit(unsigned int cmd_len, unsigned int resp_len)
     gpu_avail.idx = (unsigned short)(gpu_avail_idx + 1u);
     gpu_avail_idx++;
     __asm__ volatile("dsb" ::: "memory");
-    *(volatile unsigned short *)(gpu_notify_base + gpu_notify_off) = 0;
+    *(volatile unsigned short *)(gpu_notify_base +
+                                 gpu_notify_off * gpu_notify_multiplier) = 0;
     while (gpu_used.idx == gpu_used_seen && spins < 20000000u) {
         spins++;
     }
@@ -432,6 +435,20 @@ static void gpu_smoke_test(void)
             uart_puts("\n");
         }
     }
+    {
+        volatile unsigned char *ncap =
+            (volatile unsigned char *)(ECAM_BASE + (devfn << 12) +
+                                       notify.cfg_pos);
+        if (ncap[2] >= 20) {
+            unsigned int mult = *(volatile unsigned int *)(ncap + 16);
+            if (mult != 0) {
+                gpu_notify_multiplier = mult;
+            }
+        }
+        uart_puts("GPU: notify_mult=");
+        uart_puthex(gpu_notify_multiplier);
+        uart_puts("\n");
+    }
     ccfg = (volatile unsigned char *)common.bar_base + common.offset;
 
 #define CC32(off) (*(volatile unsigned int *)(ccfg + (off)))
@@ -464,11 +481,13 @@ static void gpu_smoke_test(void)
     uart_puts(" f1=");
     uart_puthex(f1);
     uart_puts("\n");
-    /* Offer no optional features (no VIRGL/EDID): plain 2D only. */
+    /* Offer no optional features (no VIRGL/EDID): plain 2D only.
+     * But VIRTIO_F_VERSION_1 (feature 32, select=1 bit 0) is
+     * mandatory for modern virtio devices. */
     CC32(0x08) = 0;
     CC32(0x0C) = 0;
     CC32(0x08) = 1;
-    CC32(0x0C) = 0;
+    CC32(0x0C) = f1 & 1u;
     CC8(0x14) |= 4; /* FEATURES_OK */
     if ((CC8(0x14) & 4) == 0) {
         uart_puts("GPUFAIL: FEATURES_OK rejected\n");
@@ -506,9 +525,9 @@ static void gpu_smoke_test(void)
     uart_puts("GPU: queue ok\n");
 
     {
-        volatile unsigned int *dcfg =
-            (volatile unsigned int *)device_cfg.bar_base +
-            device_cfg.offset;
+        volatile unsigned int *dcfg = (volatile unsigned int *)(
+            (volatile unsigned char *)device_cfg.bar_base +
+            device_cfg.offset);
         uart_puts("GPU: devcfg ");
         uart_puthex(dcfg[0]);
         uart_putc(' ');
