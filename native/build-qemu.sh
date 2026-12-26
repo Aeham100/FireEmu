@@ -205,17 +205,20 @@ else
   # ------------------------------------------------------------------ glib
   GLIB_SRC="$BUILD_DIR/src/glib-$GLIB_VERSION"
   fetch_tarball "https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-$GLIB_VERSION.tar.xz" "$GLIB_SRC"
+  # Option types verified against glib 2.80.5 meson_options.txt:
+  # xattr/tests/documentation/dtrace/systemtap are boolean; the rest
+  # feature. (fam/bootloader/iconv options do not exist in glib 2.80.)
   run_meson_build glib "$GLIB_SRC" "$BUILD_DIR/glib-out-$ABI" \
-    -Dtests=false -Dinstalled-tests=false -Ddocumentation=false \
-    -Dman-pages=disabled -Dnls=disabled -Diconv=disabled \
-    -Dlibmount=disabled -Dselinux=disabled -Dxattr=disabled \
-    -Dfam=false -Ddtrace=false -Dsystemtap=false -Dsysprof=disabled \
-    -Dbootloader=disabled
+    -Dtests=false -Dinstalled_tests=false -Ddocumentation=false \
+    -Dman-pages=disabled -Dnls=disabled -Dintrospection=disabled \
+    -Dlibmount=disabled -Dselinux=disabled -Dxattr=false \
+    -Ddtrace=false -Dsystemtap=false -Dsysprof=disabled \
+    -Dlibelf=disabled
   # ---------------------------------------------------------------- pixman
   PIXMAN_SRC="$BUILD_DIR/src/pixman-$PIXMAN_VERSION"
   fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC"
   run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
-    -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=disabled \
+    -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=false \
     -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
     -Dmips-dspr2=disabled -Dlsx=disabled -Dlasx=disabled
 fi
