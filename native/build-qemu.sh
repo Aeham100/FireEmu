@@ -97,7 +97,14 @@ fetch_tarball() {
     top="$(find "$tmp" -mindepth 1 -maxdepth 2 -name meson.build -printf '%h\n' | head -1)"
     [ -n "$top" ] || top="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
     mkdir -p "$dest"
-    cp -r "$top"/. "$dest"/
+    # -p is load-bearing: plain cp rewrites mtimes, which makes
+    # autotools tarballs (pcre2) try to regenerate aclocal.m4/configure
+    # via aclocal/autoconf — not installed, and version-sensitive.
+    cp -rp "$top"/. "$dest"/
+    # Belt and braces: generated files newest, in dependency order.
+    for f in aclocal.m4 configure config.h.in Makefile.in; do
+      [ -f "$dest/$f" ] && touch "$dest/$f"
+    done
     rm -rf "$tmp"
   fi
 }
