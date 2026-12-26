@@ -79,6 +79,13 @@ static void uart_puthex(unsigned int v)
     }
 }
 
+static void uart_putbyte(unsigned int b)
+{
+    const char *digits = "0123456789abcdef";
+    uart_putc(digits[(b >> 4) & 0xFu]);
+    uart_putc(digits[b & 0xFu]);
+}
+
 #define ECAM_BASE 0x3f000000u
 
 static volatile unsigned int *pcicfg(unsigned int devfn, unsigned int off)
@@ -88,6 +95,8 @@ static volatile unsigned int *pcicfg(unsigned int devfn, unsigned int off)
 
 /* Simple bump allocator over the 32-bit PCIe MMIO window (virt). */
 static unsigned int mmio_cursor = 0x10000000u;
+static unsigned int bar_sizes[6];
+static unsigned int cur_bar_size;
 
 static unsigned int align_up(unsigned int v, unsigned int a)
 {
@@ -135,6 +144,7 @@ static unsigned int program_bar(unsigned int devfn, unsigned int bar_idx,
         }
         return 0;
     }
+    cur_bar_size = size;
     mmio_cursor = align_up(mmio_cursor, size < 0x1000u ? 0x1000u : size);
     base = mmio_cursor;
     mmio_cursor += size;
@@ -149,6 +159,7 @@ struct virtio_cap {
     unsigned int bar_base;
     unsigned long long offset;
     unsigned int length;
+    unsigned int cfg_pos;
 };
 
 static unsigned int find_virtio_cap(unsigned int devfn, unsigned char cfg_type,
@@ -172,6 +183,7 @@ static unsigned int find_virtio_cap(unsigned int devfn, unsigned char cfg_type,
             out->bar_base = bar_bases[bar];
             out->offset = ((unsigned long long)hi << 32) | lo;
             out->length = *(volatile unsigned int *)(cap + 16);
+            out->cfg_pos = pos;
             return 1;
         }
         pos = next;
@@ -346,13 +358,22 @@ static void gpu_smoke_test(void)
                 prev64 = 0;
                 continue;
             }
+            cur_bar_size = 0;
             bar_bases[i] = program_bar(devfn, (unsigned int)i, &is64);
+            bar_sizes[i] = cur_bar_size;
             prev64 = is64;
         }
     }
     uart_puts("GPU: bars ");
     for (i = 0; i < 6; i++) {
         uart_puthex(bar_bases[i]);
+        uart_putc('/');
+        uart_puthex(bar_sizes[i]);
+        uart_putc(' ');
+    }
+    uart_puts("\nGPU: barcfg ");
+    for (i = 0; i < 6; i++) {
+        uart_puthex(pcicfg(devfn, 0)[4 + i]);
         uart_putc(' ');
     }
     uart_puts("\n");
@@ -386,6 +407,31 @@ static void gpu_smoke_test(void)
     uart_puts(" len=");
     uart_puthex(device_cfg.length);
     uart_puts("\n");
+    {
+        struct virtio_cap *caps[3];
+        const char *names[3];
+        int ci;
+        unsigned int bi;
+        caps[0] = &common;
+        caps[1] = &notify;
+        caps[2] = &device_cfg;
+        names[0] = "common";
+        names[1] = "notify";
+        names[2] = "device";
+        for (ci = 0; ci < 3; ci++) {
+            volatile unsigned char *raw =
+                (volatile unsigned char *)(ECAM_BASE +
+                    (devfn << 12) + caps[ci]->cfg_pos);
+            uart_puts("GPU: capbytes ");
+            uart_puts(names[ci]);
+            uart_putc(' ');
+            for (bi = 0; bi < 24; bi++) {
+                uart_putbyte(raw[bi]);
+                uart_putc(' ');
+            }
+            uart_puts("\n");
+        }
+    }
     ccfg = (volatile unsigned char *)common.bar_base + common.offset;
 
 #define CC32(off) (*(volatile unsigned int *)(ccfg + (off)))
@@ -449,6 +495,11 @@ static void gpu_smoke_test(void)
     gpu_notify_base = (volatile unsigned char *)notify.bar_base +
                       notify.offset;
     gpu_notify_off = CC16(0x1E);
+    uart_puts("GPU: qsize=");
+    uart_puthex(gpu_queue_size);
+    uart_puts(" notify_off=");
+    uart_puthex(gpu_notify_off);
+    uart_puts("\n");
     gpu_avail_idx = 0;
     gpu_used_seen = 0;
     CC8(0x14) |= 8; /* DRIVER_OK */
