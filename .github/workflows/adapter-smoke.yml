@@ -187,16 +187,15 @@ jobs:
               [ -n "$PID" ] || continue
               for t in /proc/$PID/task/*; do
                 TID=$(basename "$t")
-                ST=$(awk '{n=index($0,") "); s=substr($0,n+2); split(s,a," "); printf "%s/%s", a[1], a[12]}' "$t/stat" 2>/dev/null)
-                SY=$(cut -d' ' -f1 "$t/syscall" 2>/dev/null)
+                ST=$(awk '{n=0; for(i=length($0);i>0;i--){if(substr($0,i,1)==")"){n=i;break}}; s=substr($0,n+2); split(s,a," "); printf "%s/%s", a[1], a[12]}' "$t/stat" 2>/dev/null)
+                SY=$(awk '{print $1}' "$t/syscall" 2>/dev/null)
                 echo "POLL t=$((i*2))s tid=$TID state=$ST sys=$SY"
               done
             done >> /tmp/poll.log 2>/dev/null ) &
           POLLPID=$!
           export FIREEMU_QEMU_DATA_DIR="$PWD/qemu-src/pc-bios"
           ls -la "$FIREEMU_QEMU_DATA_DIR/efi-virtio.rom" || echo "efi-virtio.rom NOT FOUND in pc-bios"
-          timeout 180 strace -f -o /tmp/strace.log -e trace=futex,clone,clone3,mmap,openat,read,poll,ppoll \
-            ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
+          timeout 180 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
             > /tmp/adapter-smoke.log 2>&1 &
           SPID=$!
           wait $SPID

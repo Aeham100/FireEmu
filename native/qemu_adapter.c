@@ -379,17 +379,55 @@ typedef struct {
     BootSplit split;      /* temp files deleted by init thread post-init */
 } EngineConfig;
 
-static void *engine_loop_thread(void *opaque)
+static void *engine_thread(void *opaque)
 {
     EngineConfig *cfg = opaque;
-    /* QEMU 9.0: qemu_init does not return holding the BQL/replay mutex,
-     * and qemu_main_loop manages the BQL internally (released while
-     * polling events). Mirror upstream main.c: run the loop, then clean
-     * up — no manual lock juggling. */
-    fprintf(stderr, "FE-DEBUG loop thread: calling qemu_main_loop\n");
+    /* Mirror upstream system/main.c on ONE thread: qemu_init leaves the
+     * BQL held by this thread (bql_lock_impl asserts if re-locked), so
+     * registration, the main loop and cleanup must all run here --
+     * handing BQL ownership to a second thread aborts (134) or stalls. */
+    fprintf(stderr, "FE-DEBUG engine thread: calling qemu_init (argc=%d)\n", cfg->argc);
+    fflush(stderr);
+    qemu_init(cfg->argc, cfg->argv);
+    fprintf(stderr, "FE-DEBUG engine thread: qemu_init returned (bql_locked=%d)\n",
+            bql_locked());
+    fflush(stderr);
+
+    /* Register the display listener before the main loop starts. */
+    fe_console = qemu_console_lookup_by_index(0);
+    if (fe_console) {
+        memset(&fe_dcl, 0, sizeof(fe_dcl));
+        fe_dcl.ops = &fe_dcl_ops;
+        fe_dcl.con = fe_console;
+        if (!bql_locked()) {
+            bql_lock();
+            register_displaychangelistener(&fe_dcl);
+            bql_unlock();
+        } else {
+            register_displaychangelistener(&fe_dcl);
+        }
+    }
+    fprintf(stderr, "FE-DEBUG engine thread: listener done, setting RUNNING\n");
+    fflush(stderr);
+
+    /* QEMU consumed kernel/ramdisk files during init; remove temps. */
+    if (cfg->split.kernel_path) {
+        unlink(cfg->split.kernel_path);
+    }
+    if (cfg->split.ramdisk_path) {
+        unlink(cfg->split.ramdisk_path);
+    }
+    g_free(cfg->split.kernel_path);
+    g_free(cfg->split.ramdisk_path);
+    cfg->split.kernel_path = NULL;
+    cfg->split.ramdisk_path = NULL;
+
+    fe_set_state(FE_RUNNING);
+
+    fprintf(stderr, "FE-DEBUG engine thread: calling qemu_main_loop\n");
     fflush(stderr);
     int status = qemu_main_loop();
-    fprintf(stderr, "FE-DEBUG loop thread: qemu_main_loop returned %d\n", status);
+    fprintf(stderr, "FE-DEBUG engine thread: qemu_main_loop returned %d\n", status);
     fflush(stderr);
     if (fe_console) {
         unregister_displaychangelistener(&fe_dcl);
@@ -404,57 +442,6 @@ static void *engine_loop_thread(void *opaque)
     g_free(cfg);
 
     fe_set_state(FE_DEAD);
-    return NULL;
-}
-
-static void *engine_init_thread(void *opaque)
-{
-    EngineConfig *cfg = opaque;
-    fprintf(stderr, "FE-DEBUG init thread: calling qemu_init (argc=%d)\n", cfg->argc);
-    fflush(stderr);
-    qemu_init(cfg->argc, cfg->argv);
-    fprintf(stderr, "FE-DEBUG init thread: qemu_init returned\n");
-    fflush(stderr);
-
-    /* Register the display listener before the main loop starts (the
-     * loop thread is only spawned below, so no concurrency yet). In
-     * QEMU 9.0 qemu_init does not return holding the BQL; take it
-     * explicitly around the registration for good measure. */
-    fe_console = qemu_console_lookup_by_index(0);
-    if (fe_console) {
-        memset(&fe_dcl, 0, sizeof(fe_dcl));
-        fe_dcl.ops = &fe_dcl_ops;
-        fe_dcl.con = fe_console;
-        bql_lock();
-        register_displaychangelistener(&fe_dcl);
-        bql_unlock();
-    }
-    fprintf(stderr, "FE-DEBUG init thread: console=%p listener done\n", (void *)fe_console);
-    fflush(stderr);
-
-    /* QEMU consumed kernel/ramdisk files during init; remove temps. */
-    if (cfg->split.kernel_path) {
-        unlink(cfg->split.kernel_path);
-    }
-    if (cfg->split.ramdisk_path) {
-        unlink(cfg->split.ramdisk_path);
-    }
-    /* Null the paths so the loop thread's cleanup is a no-op for them. */
-    g_free(cfg->split.kernel_path);
-    g_free(cfg->split.ramdisk_path);
-    cfg->split.kernel_path = NULL;
-    cfg->split.ramdisk_path = NULL;
-
-    pthread_t loop_thread;
-    if (pthread_create(&loop_thread, NULL, engine_loop_thread, cfg) != 0) {
-        fe_set_state(FE_DEAD);
-        return NULL;
-    }
-    pthread_detach(loop_thread);
-
-    fprintf(stderr, "FE-DEBUG init thread: loop spawned, setting RUNNING\n");
-    fflush(stderr);
-    fe_set_state(FE_RUNNING);
     return NULL;
 }
 
@@ -688,7 +675,7 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
 
     fe_set_state(FE_STARTING);
     pthread_t init_thread;
-    if (pthread_create(&init_thread, NULL, engine_init_thread, cfg) != 0) {
+    if (pthread_create(&init_thread, NULL, engine_thread, cfg) != 0) {
         /* free config (threads never started) */
         for (int i = 0; i < cfg->argc; i++) {
             g_free(cfg->argv[i]);
@@ -705,7 +692,7 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
     /* Wait until RUNNING (or DEAD/timeout). */
     struct timespec deadline;
     clock_gettime(CLOCK_MONOTONIC, &deadline);
-    deadline.tv_sec += 30;
+    deadline.tv_sec += 60; /* embedded init incl. device realize can be slow */
     pthread_mutex_lock(&fe_lock);
     while (fe_state == FE_STARTING) {
         if (pthread_cond_timedwait(&fe_cond, &fe_lock, &deadline) != 0) {
