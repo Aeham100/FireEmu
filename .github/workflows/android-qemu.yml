@@ -270,11 +270,10 @@ jobs:
           if [ "$(head -c 3 "$IMG" | od -An -tx1 | tr -d ' ')" = "3aff26" ]; then
             # Android sparse image: expand with inline python3 (no
             # external simg2img package dependency).
-            python3 - "$IMG" "$RAW" > /tmp/sparse.log 2>&1 <<'PYEOF' || {
-              echo "::error::sparse expansion failed: $(tail -c 600 /tmp/sparse.log | tr '\n' '|' | cut -c1-600)"; exit 1; }
+            cat > /tmp/unsparse.py <<'PYEOF'
           import struct, sys
           data = open(sys.argv[1], 'rb').read()
-          magic, _maj, _min, fhs, chs, blk, _tb, nchunks, _crc = struct.unpack_from('<IHHiIIII', data, 0)
+          magic, _maj, _min, fhs, chs, blk, _tb, nchunks, _crc = struct.unpack_from('<IHHHHIIII', data, 0)
           assert magic == 0xED26FF3A, hex(magic)
           off = fhs
           with open(sys.argv[2], 'wb') as out:
@@ -294,6 +293,8 @@ jobs:
                   off += tsz
           print('sparse->raw ok')
           PYEOF
+            python3 /tmp/unsparse.py "$IMG" "$RAW" >> /tmp/dyn-harness.log 2>&1 || {
+              echo "::error::sparse expansion failed: $(tail -c 600 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-600)"; exit 1; }
           else
             cp "$IMG" "$RAW"
           fi
@@ -304,7 +305,7 @@ jobs:
             echo "::error::linker64 extraction failed: $(tail -c 800 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
           chmod +x "$SYSROOT/system/bin/linker64"
           file "$SYSROOT/system/bin/linker64"
-          for lib in libc.so libm.so libdl.so; do
+          for lib in libc.so libm.so libdl.so liblog.so; do
             extract "/system/lib64/$lib" "$SYSROOT/system/lib64/$lib" || {
               echo "::error::extraction of $lib failed"; exit 1; }
           done
