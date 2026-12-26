@@ -96,6 +96,22 @@ native stub core for arm64-v8a/armeabi-v7a/x86_64), and uploads the
 resulting `fireemu-debug-apk` artifact (~17 MB) to the run page, from
 where it can be downloaded and installed directly.
 
+### Releases
+
+Tagged builds are published on the
+[Releases page](https://github.com/Aeham100/FireEmu/releases) by
+`.github/workflows/release.yml` (push a `v*` tag, or dispatch manually
+on the default branch). Each release attaches:
+
+- `FireEmu-<version>-arm64-linked.apk` — full build with the linked
+  QEMU core (arm64-v8a);
+- `FireEmu-<version>-stub.apk` — UI + stub core (all ABIs);
+- `SHA256SUMS.txt`.
+
+Release notes state the honest capability status (see the table above):
+0.x releases are prereleases, genuine Firefox OS firmware does not boot
+yet, and no version claims firmware support.
+
 ### Linking the real emulation core (experimental)
 
 ```bash
