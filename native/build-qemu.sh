@@ -349,13 +349,18 @@ PKG_CONFIG="$(command -v pkg-config)" \
   --cc="$CC" --cxx="$CXX" \
   --disable-kvm --disable-werror --disable-docs --disable-gtk --disable-sdl \
   --disable-slirp --disable-curses --disable-vnc --disable-spice \
+  --disable-dbus-display \
   --disable-curl --disable-libiscsi --disable-smartcard \
   --enable-tcg 2>&1 | tee configure.log || {
     echo "error: QEMU configure failed; see configure.log" >&2; exit 1; }
 
 echo "==> Building QEMU (this takes a while)"
 ninja -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tee build.log | tail -5 || {
-  echo "error: QEMU build failed; see build.log" >&2; exit 1; }
+  echo "error: QEMU build failed; first errors from build.log:" >&2
+  grep -E '^FAILED:' build.log | head -5 >&2 || true
+  grep -E 'error:' build.log | head -12 >&2 || true
+  echo "error: (full log: build.log in the QEMU build dir)" >&2
+  exit 1; }
 popd >/dev/null
 
 # ------------------------------------------------------------ stage outputs

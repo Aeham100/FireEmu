@@ -83,6 +83,7 @@ jobs:
       - name: Summarise cross-build logs
         if: failure() && steps.crossbuild.conclusion == 'failure'
         run: |
+          set +e
           echo "::error::--- cross-build log tail ---"
           tail -c 1500 /tmp/build-qemu.log 2>/dev/null | tr '\n' '|' | cut -c1-1500 | sed 's/^/::error::/'
           for f in "$QEMU_ANDROID_BUILD"/*.log "$QEMU_ANDROID_BUILD"/qemu-out-arm64-v8a/configure.log "$QEMU_ANDROID_BUILD"/glib-out-arm64-v8a/meson-logs/meson-log.txt; do
