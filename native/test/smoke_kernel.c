@@ -978,7 +978,11 @@ static int input_run_one(unsigned int devfn)
              * the next queue kick (split-queue semantics); the
              * harness re-notifies on each injected event, which
              * is what makes this repost visible to QEMU. */
-        } else if (++spins > 20000000u) {
+        } else if (++spins > 400000000u) {
+            /* Poll budget: must span many harness injection rounds
+             * (150 ms cadence) even on a fast native-TCG host where
+             * 20M spins elapse in well under a second; on nested
+             * TCG the loop breaks on the first delivered event. */
             break;
         }
     }
