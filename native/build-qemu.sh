@@ -74,9 +74,13 @@ PKGDIR="$STAGE/lib/pkgconfig"
 mkdir -p "$STAGE/lib" "$STAGE/include" "$PKGDIR" "$BUILD_DIR/lib" "$BUILD_DIR/include"
 
 # Cross pkg-config must ONLY see our staged .pc files (+ the ones we
-# write for NDK-provided zlib/libffi below), never the host's.
+# write for NDK-provided zlib below), never the host's. LIBDIR replaces
+# the default search path; PATH is set as well because meson rewrites
+# one of the two when invoking pkg-config for the cross machine — with
+# both set, our staged dir is found either way and host .pc files stay
+# invisible (LIBDIR suppresses the default path when present).
 export PKG_CONFIG_LIBDIR="$PKGDIR"
-export PKG_CONFIG_PATH=""
+export PKG_CONFIG_PATH="$PKGDIR"
 
 fetch_tarball() {
   # fetch_tarball <url> <destdir> — returns non-zero on download failure
@@ -198,6 +202,26 @@ EOF
 fi
 pkg-config --exists iconv || { echo "error: staged iconv not visible via pkg-config" >&2; exit 1; }
 
+# ------------------------------------------------------------------ PCRE2
+# Built from source like libiconv: glib needs libpcre2-8, and letting
+# meson fall back to its wrap download (or worse, a host .pc) makes the
+# cross build nondeterministic. Static, no JIT.
+PCRE2_VERSION="${PCRE2_VERSION:-10.44}"
+echo "==> Building PCRE2 $PCRE2_VERSION for $ABI"
+PCRE2_SRC="$BUILD_DIR/src/pcre2-$PCRE2_VERSION"
+fetch_tarball "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$PCRE2_VERSION/pcre2-$PCRE2_VERSION.tar.gz" "$PCRE2_SRC" || { echo "error: pcre2 download failed" >&2; exit 1; }
+mkdir -p "$BUILD_DIR/pcre2-out-$ABI" && pushd "$BUILD_DIR/pcre2-out-$ABI" >/dev/null
+"$PCRE2_SRC/configure" \
+  --host="$TRIPLE" --prefix="$STAGE" \
+  --enable-static --disable-shared --disable-jit \
+  CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
+  CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: pcre2 configure failed; see configure.log" >&2; exit 1; }
+make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -3
+make install 2>&1 | tail -3
+popd >/dev/null
+find "$STAGE" -name 'libpcre2-8.pc' -exec cp {} "$PKGDIR/libpcre2-8.pc" \; 2>/dev/null || true
+pkg-config --exists libpcre2-8 || { echo "error: staged libpcre2-8 not visible via pkg-config" >&2; exit 1; }
+
 # ------------------------------------------------------------- meson setup
 CROSS_FILE="$BUILD_DIR/cross-$ABI.txt"
 cat > "$CROSS_FILE" <<EOF
@@ -207,6 +231,12 @@ cpp = '$CXX'
 ar = '$AR'
 strip = '$STRIP'
 pkg-config = 'pkg-config'
+
+[built-in options]
+c_args = ['-I$STAGE/include']
+cpp_args = ['-I$STAGE/include']
+c_link_args = ['-L$STAGE/lib']
+cpp_link_args = ['-L$STAGE/lib']
 
 [properties]
 needs_exe_wrapper = true
