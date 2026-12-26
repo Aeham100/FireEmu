@@ -79,13 +79,6 @@ static void uart_puthex(unsigned int v)
     }
 }
 
-static void uart_putbyte(unsigned int b)
-{
-    const char *digits = "0123456789abcdef";
-    uart_putc(digits[(b >> 4) & 0xFu]);
-    uart_putc(digits[b & 0xFu]);
-}
-
 #define ECAM_BASE 0x3f000000u
 
 static volatile unsigned int *pcicfg(unsigned int devfn, unsigned int off)
@@ -247,19 +240,6 @@ static void gpu_submit(unsigned int cmd_len, unsigned int resp_len)
     gpu_desc[1].len = resp_len;
     gpu_desc[1].flags = DESC_F_WRITE;
     gpu_desc[1].next = 0;
-    uart_puts("GPU: d0 a=");
-    uart_puthex((unsigned int)gpu_desc[0].addr);
-    uart_puts(" l=");
-    uart_puthex(gpu_desc[0].len);
-    uart_puts(" f=");
-    uart_puthex(gpu_desc[0].flags);
-    uart_puts(" d1 a=");
-    uart_puthex((unsigned int)gpu_desc[1].addr);
-    uart_puts(" l=");
-    uart_puthex(gpu_desc[1].len);
-    uart_puts(" f=");
-    uart_puthex(gpu_desc[1].flags);
-    uart_puts("\n");
     gpu_avail.ring[slot] = 0;
     __asm__ volatile("dsb" ::: "memory");
     gpu_avail.idx = (unsigned short)(gpu_avail_idx + 1u);
@@ -312,26 +292,6 @@ static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
     uart_puthex(gpu_used.idx);
     uart_puts(" type=");
     uart_puthex(type);
-    uart_puts("\nGPU: respw ");
-    uart_puthex(((unsigned int *)gpu_resp)[0]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_resp)[1]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_resp)[2]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_resp)[3]);
-    uart_puts("\nGPU: cmdw ");
-    {
-        unsigned int wi;
-        for (wi = 0; wi < 12; wi++) {
-            uart_puthex(((unsigned int *)gpu_cmd)[wi]);
-            uart_putc(' ');
-        }
-    }
-    uart_puts("\nGPU: usedelem ");
-    uart_puthex(gpu_used.ring[(gpu_used_seen - 1u) & 63u].id);
-    uart_putc('/');
-    uart_puthex(gpu_used.ring[(gpu_used_seen - 1u) & 63u].len);
     uart_puts("\n");
     return type;
 }
@@ -453,11 +413,6 @@ static void gpu_smoke_test(void)
         uart_puthex(bar_sizes[i]);
         uart_putc(' ');
     }
-    uart_puts("\nGPU: barcfg ");
-    for (i = 0; i < 6; i++) {
-        uart_puthex(pcicfg(devfn, 0)[4 + i]);
-        uart_putc(' ');
-    }
     uart_puts("\n");
     uart_puts("GPU: bars programmed\n");
     /* Enable MEM + BUSMASTER in the PCI command register. */
@@ -489,31 +444,6 @@ static void gpu_smoke_test(void)
     uart_puts(" len=");
     uart_puthex(device_cfg.length);
     uart_puts("\n");
-    {
-        struct virtio_cap *caps[3];
-        const char *names[3];
-        int ci;
-        unsigned int bi;
-        caps[0] = &common;
-        caps[1] = &notify;
-        caps[2] = &device_cfg;
-        names[0] = "common";
-        names[1] = "notify";
-        names[2] = "device";
-        for (ci = 0; ci < 3; ci++) {
-            volatile unsigned char *raw =
-                (volatile unsigned char *)(ECAM_BASE +
-                    (devfn << 12) + caps[ci]->cfg_pos);
-            uart_puts("GPU: capbytes ");
-            uart_puts(names[ci]);
-            uart_putc(' ');
-            for (bi = 0; bi < 24; bi++) {
-                uart_putbyte(raw[bi]);
-                uart_putc(' ');
-            }
-            uart_puts("\n");
-        }
-    }
     {
         volatile unsigned char *ncap =
             (volatile unsigned char *)(ECAM_BASE + (devfn << 12) +
