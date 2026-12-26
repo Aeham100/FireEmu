@@ -341,6 +341,7 @@ pushd "$BUILD_DIR/qemu-out-$ABI" >/dev/null
 # into the meson cross file; give it the absolute host pkg-config path
 # (our exported PKG_CONFIG_LIBDIR/PATH keep it on the staged sysroot).
 AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" STRIP="$STRIP" \
+NM="$TOOLCHAIN/bin/llvm-nm" \
 PKG_CONFIG="$(command -v pkg-config)" \
 "$QEMU_SRC/configure" \
   --target-list=arm-softmmu \
