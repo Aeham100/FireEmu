@@ -369,8 +369,24 @@ popd >/dev/null
 
 # ------------------------------------------------------------ stage outputs
 echo "==> Staging archives and headers into $BUILD_DIR"
-find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -exec cp -f {} "$BUILD_DIR/lib/" \;
-find "$STAGE/lib" -name '*.a' -exec cp -f {} "$BUILD_DIR/lib/" \; 2>/dev/null || true
+# Meson emits THIN archives: members are stored as paths relative to
+# the archive's build-tree location, so a flat copy unlinks them
+# (ld.lld: "could not get the buffer for a child of the archive").
+# Repack thin archives as normal ones from their member objects;
+# normal archives are copied unchanged.
+stage_archive() {
+  local src="$1" name dest
+  name="$(basename "$src")"
+  dest="$(realpath -m "$BUILD_DIR/lib/$name")"
+  if [ "$(head -c 8 "$src")" = '!<thin>' ]; then
+    ( cd "$(dirname "$src")" && llvm-ar t "$src" | xargs -d '\n' llvm-ar rcs "$dest" ) \
+      || { echo "error: failed to normalise thin archive $src" >&2; exit 1; }
+  else
+    cp -f "$src" "$dest"
+  fi
+}
+find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -print0 | while IFS= read -r -d '' f; do stage_archive "$f"; done
+find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f"; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
 if [ "$count" -eq 0 ]; then
   echo "error: no static archives were produced" >&2
