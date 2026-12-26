@@ -306,7 +306,7 @@ else
       || { echo "error: pixman download failed (clone + 3 tarball mirrors)" >&2; exit 1; }
   fi
   run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
-    -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=false \
+    -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=disabled \
     -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
     -Dmips-dspr2=disabled -Dlsx=disabled -Dlasx=disabled
 fi
