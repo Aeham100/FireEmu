@@ -326,6 +326,12 @@ if [ ! -d "$QEMU_SRC" ]; then
 fi
 
 echo "==> Configuring QEMU for $ABI ($TRIPLE, API $API)"
+# QEMU's configure looks for ${cross_prefix}pkg-config; the NDK has none.
+# Shim the host pkg-config under that name (our PKG_CONFIG_LIBDIR/PATH
+# env, exported above, keeps it pointed at the staged sysroot).
+mkdir -p "$BUILD_DIR/bin"
+ln -sf "$(command -v pkg-config)" "$BUILD_DIR/bin/${TRIPLE}${API}-pkg-config"
+export PATH="$BUILD_DIR/bin:$PATH"
 mkdir -p "$BUILD_DIR/qemu-out-$ABI"
 pushd "$BUILD_DIR/qemu-out-$ABI" >/dev/null
 # Force the real llvm-* binutils: QEMU's configure would otherwise pick
