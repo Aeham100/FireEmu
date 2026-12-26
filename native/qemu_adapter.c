@@ -638,7 +638,17 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
 #define PUSHF(...) do { char tmp_[1024]; snprintf(tmp_, sizeof(tmp_), __VA_ARGS__); \
                         argv = g_renew(char *, argv, argc + 1); argv[argc++] = xstrdup(tmp_); } while (0)
     PUSH("qemu-system-arm");
-    PUSH("-machine"); PUSH(machine);
+    PUSH("-machine");
+    if (strcmp(machine, "virt") == 0) {
+        /* 32-bit guests (our smoke kernel, and Firefox OS kernels)
+         * cannot address the PCIe ECAM/MMIO windows that QEMU's
+         * virt machine places above 4GB when highmem=on (the QEMU
+         * >= 7.1 default). highmem=off keeps ECAM at 0x3f000000 and
+         * the MMIO window at 0x10000000, inside the low 4GB. */
+        PUSH("virt,highmem=off");
+    } else {
+        PUSH(machine);
+    }
     /* Embedded QEMU has no installed datadir (no pc-bios/ roms), so
      * option-ROM loads (e.g. efi-virtio.rom) fail fatally during device
      * realize. Allow the host to point QEMU at a roms directory.
