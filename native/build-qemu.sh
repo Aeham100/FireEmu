@@ -308,7 +308,7 @@ else
   run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
     -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=disabled \
     -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
-    -Dmips-dspr2=disabled -Dlsx=disabled -Dlasx=disabled
+    -Dmips-dspr2=disabled
 fi
 
 pkg-config --exists glib-2.0 pixman-1 || {
