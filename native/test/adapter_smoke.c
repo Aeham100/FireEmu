@@ -15,7 +15,11 @@
  * running headless with -display none, where QEMU may have no console).
  *
  * This validates the embedding on a host build; it does NOT prove the
- * Android NDK cross-link (see native/build-qemu.sh).
+ * Android NDK cross-link (see native/build-qemu.sh). The same driver
+ * is also cross-linked statically for aarch64-linux-android and run
+ * under qemu-aarch64 by android-qemu.yml, which proves the cross-built
+ * arm64 core actually executes (nested TCG is slow, hence the
+ * FIREEMU_SMOKE_MARKER_TIMEOUT env override below).
  */
 
 #include <errno.h>

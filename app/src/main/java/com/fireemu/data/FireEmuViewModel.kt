@@ -562,6 +562,23 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
         _fps.value = controller.currentFps
     }
 
+    /**
+     * Latest real guest frame from the backend, or null when no guest is
+     * producing frames. Called from the emulator screen's polling loop;
+     * the native copy happens inside the backend call.
+     */
+    fun latestGuestFrame(): com.fireemu.core.emu.GuestFrame? = controller.latestFrame()
+
+    /** Forwards absolute pointer input (QEMU 0..0x7FFF space) to the guest. */
+    fun sendPointerToGuest(xAbs: Int, yAbs: Int, down: Boolean) {
+        controller.sendPointer(xAbs, yAbs, down)
+    }
+
+    /** Forwards a key event (QEMU QKeyCode value, see QKeyCodes) to the guest. */
+    fun sendKeyToGuest(qKeyCode: Int, down: Boolean) {
+        controller.sendKey(qKeyCode, down)
+    }
+
     fun activeFirmwareRecord(): FirmwareRecord? = activeFirmware
 
     private fun buildConfig(record: FirmwareRecord): EmulatorConfig =

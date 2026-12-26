@@ -40,7 +40,8 @@ jobs:
       - name: Install build tools (pinned meson, ninja, pkg-config)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build pkg-config curl make flex bison
+          sudo apt-get install -y -qq ninja-build pkg-config curl make flex bison \
+            qemu-user gcc-arm-linux-gnueabi
           python3 -m pip install --break-system-packages "meson==1.4.1" \
             || python3 -m pip install --user "meson==1.4.1"
           meson --version; ninja --version; pkg-config --version
@@ -144,6 +145,72 @@ jobs:
           fi
           echo "libfireemu_core.so linked against cross-built QEMU archives."
 
+      - name: Execute cross-built arm64 core under qemu-aarch64 (smoke guest)
+        if: success()
+        run: |
+          set +e
+          CLANG="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          STAGE="$QEMU_ANDROID_BUILD"
+          # Smoke guest boot.img (same recipe as adapter-smoke.yml).
+          arm-linux-gnueabi-gcc -O2 -ffreestanding -nostdlib -fno-builtin \
+            -fno-stack-protector -march=armv7-a -mtune=cortex-a15 \
+            -T native/test/kernel.ld -o smoke-kernel.elf native/test/smoke_kernel.c \
+            > /tmp/arm64-smoke-guest.log 2>&1 || {
+              echo "::error::smoke guest build failed: $(tail -c 800 /tmp/arm64-smoke-guest.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
+          python3 native/test/make_smoke_bootimg.py smoke-kernel.elf smoke-boot.img \
+            >> /tmp/arm64-smoke-guest.log 2>&1 || {
+              echo "::error::smoke boot.img generation failed: $(tail -c 800 /tmp/arm64-smoke-guest.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
+          # Statically link adapter + smoke driver against the staged
+          # arm64 archives using the same whole-archive recipe as the
+          # .so, but as a static Bionic executable so qemu-aarch64
+          # user-mode can run it without /system/bin/linker64.
+          INC="-I$STAGE/include -I$STAGE/include/glib-2.0 -I$STAGE/include/pixman-1 -Iapp/src/main/cpp"
+          "$CLANG" --target=aarch64-linux-android26 -static -O1 -g -std=gnu11 $INC \
+            -c native/qemu_adapter.c -o /tmp/adapter-arm64.o \
+            > /tmp/arm64-harness.log 2>&1 || {
+              echo "::error::adapter cross-compile failed: $(grep -E 'error|fatal' /tmp/arm64-harness.log | head -5 | tr '\n' '|' | cut -c1-1000)"; exit 1; }
+          "$CLANG" --target=aarch64-linux-android26 -static -O1 -g -std=gnu11 \
+            -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o /tmp/adapter_smoke-arm64.o \
+            >> /tmp/arm64-harness.log 2>&1 || {
+              echo "::error::smoke driver cross-compile failed: $(grep -E 'error|fatal' /tmp/arm64-harness.log | head -5 | tr '\n' '|' | cut -c1-1000)"; exit 1; }
+          WHOLE=()
+          for a in "$STAGE"/lib/*.a; do
+            case "$a" in *libqemuutil.a) ;; *) WHOLE+=("$a") ;; esac
+          done
+          echo "DIAG whole-archive members: ${#WHOLE[@]}"
+          "$CLANG" --target=aarch64-linux-android26 -static -O1 -g \
+            /tmp/adapter_smoke-arm64.o /tmp/adapter-arm64.o \
+            -Wl,--whole-archive "${WHOLE[@]}" -Wl,--no-whole-archive \
+            -Wl,--no-as-needed -Wl,--start-group \
+              "$STAGE/lib/libqemuutil.a" "$STAGE"/lib-sysroot/*.a -Wl,--end-group \
+            -lz -lm -o /tmp/adapter_smoke_arm64 >> /tmp/arm64-harness.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            echo "::error::static arm64 harness link failed (exit $CODE): $(grep -E 'error|undefined|cannot find' /tmp/arm64-harness.log | head -8 | tr '\n' '|' | cut -c1-1400)"
+            exit $CODE
+          fi
+          ls -la /tmp/adapter_smoke_arm64
+          file /tmp/adapter_smoke_arm64
+          # Execute the cross-built core. Nested TCG (aarch64 host binary
+          # emulated by qemu-aarch64, running arm-softmmu TCG inside) is
+          # slow, hence the generous marker/overall timeouts. pc-bios
+          # comes from the same bundled assets the APK ships.
+          mkdir -p smoke-work-arm64
+          export FIREEMU_QEMU_DATA_DIR="$PWD/app/src/main/assets/qemu-data"
+          export FIREEMU_SMOKE_MARKER_TIMEOUT=300
+          timeout 900 qemu-aarch64 /tmp/adapter_smoke_arm64 \
+            "$PWD/smoke-boot.img" "$PWD/smoke-work-arm64" \
+            > /tmp/arm64-smoke.log 2>&1
+          CODE=$?
+          cat /tmp/arm64-smoke.log
+          echo "--- guest serial log (smoke-work-arm64/userdata/qemu-serial.log) ---"
+          tail -20 smoke-work-arm64/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
+          if [ $CODE -ne 0 ] || ! grep -q 'SMOKE PASS' /tmp/arm64-smoke.log; then
+            echo "::error::arm64 execution smoke failed (exit $CODE): $(grep -E 'CHECK|SMOKE|error' /tmp/arm64-smoke.log | tail -10 | tr '\n' '|' | cut -c1-1200)"
+            exit 1
+          fi
+          echo "Cross-built arm64 core executed the smoke guest to FIREEMU_SMOKE_OK under qemu-aarch64."
+
       - name: Build linked APK (assembleDebug with the QEMU core)
         if: success()
         run: |
@@ -184,6 +251,9 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/build.log
             ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/configure.log
+            smoke-work-arm64/userdata/qemu-serial.log
+            /tmp/arm64-smoke.log
+            /tmp/arm64-harness.log
             /tmp/build-qemu.log
             /tmp/core-link.log
             /tmp/linked-apk.log

@@ -57,7 +57,25 @@ import com.fireemu.data.FirmwareRecord
 import com.fireemu.data.FireEmuViewModel
 import com.fireemu.data.formatBytes
 import com.fireemu.ui.components.StatusChip
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntSize
+import com.fireemu.core.emu.GuestFrame
+import com.fireemu.ui.GuestKeyboard
+import java.nio.ByteBuffer
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +117,33 @@ fun EmulatorScreen(
         }
     }
 
+    // Guest frames: poll the backend for real guest pixels while running
+    // and publish a new bitmap only when the frame sequence changes.
+    // The native->Kotlin copy + Bitmap conversion happen off the main
+    // thread; the display area stays empty until a real frame arrives.
+    var frameBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    val displayFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(state) {
+        if (state != EmulatorState.RUNNING && state != EmulatorState.PAUSED) {
+            frameBitmap = null
+            return@LaunchedEffect
+        }
+        runCatching { displayFocusRequester.requestFocus() }
+        var lastSequence = Long.MIN_VALUE
+        while (true) {
+            val frame = withContext(Dispatchers.Default) {
+                runCatching { viewModel.latestGuestFrame() }.getOrNull()
+            }
+            if (frame != null && frame.sequence != lastSequence) {
+                lastSequence = frame.sequence
+                val bitmap = withContext(Dispatchers.Default) { frame.toAndroidBitmap() }
+                if (bitmap != null) frameBitmap = bitmap
+            }
+            delay(33)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -127,18 +172,78 @@ fun EmulatorScreen(
                 StatusChip(text = stateLabel(state))
             }
 
-            // Guest display area. The native core draws here via its own
-            // Surface when linked; until then the area is deliberately
+            // Guest display area. Real guest frames (when a linked core
+            // is running) are drawn here and take touch/keyboard input;
+            // until the first frame arrives the area stays deliberately
             // empty (never a fake Firefox OS screen).
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(MaterialTheme.shapes.large)
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .focusRequester(displayFocusRequester)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (state != EmulatorState.RUNNING && state != EmulatorState.PAUSED) {
+                            false
+                        } else {
+                            val code = GuestKeyboard.qKeyCodeFor(event.nativeKeyCode)
+                            if (code == null) {
+                                false
+                            } else {
+                                viewModel.sendKeyToGuest(code, event.type == KeyEventType.KeyDown)
+                                true
+                            }
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
+                val guestBitmap = frameBitmap
                 when {
+                    guestBitmap != null &&
+                        (state == EmulatorState.RUNNING || state == EmulatorState.PAUSED) -> {
+                        Image(
+                            bitmap = guestBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(guestBitmap.width, guestBitmap.height) {
+                                    val frameWidth = guestBitmap.width
+                                    val frameHeight = guestBitmap.height
+                                    awaitPointerEventScope {
+                                        var pressed = false
+                                        var lastAbs: Pair<Int, Int>? = null
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            val abs = guestAbsPosition(change.position, size, frameWidth, frameHeight)
+                                            if (abs != null) lastAbs = abs
+                                            if (change.pressed) {
+                                                if (!pressed) {
+                                                    runCatching { displayFocusRequester.requestFocus() }
+                                                }
+                                                if (abs != null) {
+                                                    viewModel.sendPointerToGuest(abs.first, abs.second, true)
+                                                    pressed = true
+                                                }
+                                            } else if (pressed) {
+                                                // Release at the last in-image
+                                                // position even if the finger
+                                                // lifted in the letterbox bars.
+                                                val release = abs ?: lastAbs
+                                                if (release != null) {
+                                                    viewModel.sendPointerToGuest(release.first, release.second, false)
+                                                }
+                                                pressed = false
+                                            }
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                        )
+                    }
                     state == EmulatorState.RUNNING || state == EmulatorState.PAUSED -> {
                         Text(
                             text = if (caps.coreLinked) {
@@ -390,3 +495,89 @@ private fun stateLabel(state: EmulatorState): String = stringResource(
         EmulatorState.FAILED -> R.string.emulator_state_failed
     }
 )
+
+/**
+ * Converts a real guest frame to an Android bitmap.
+ *
+ * 32-bpp frames are copied directly: the usual guest format
+ * (pixman a8r8g8b8/x8r8g8b8, little-endian B,G,R,A bytes) has the same
+ * in-memory layout as Android ARGB_8888. 24-bpp is treated as R,G,B
+ * triplets and 16-bpp as RGB565; other depths yield null (no image is
+ * shown rather than a wrong one).
+ */
+private fun GuestFrame.toAndroidBitmap(): ImageBitmap? {
+    if (width <= 0 || height <= 0) return null
+    return try {
+        val bitmap = when (bytesPerPixel) {
+            4 -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+            }
+            3 -> {
+                val out = IntArray(width * height)
+                var i = 0
+                var p = 0
+                while (i < out.size) {
+                    val r = pixels[p].toInt() and 0xFF
+                    val g = pixels[p + 1].toInt() and 0xFF
+                    val b = pixels[p + 2].toInt() and 0xFF
+                    out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    i++
+                    p += 3
+                }
+                Bitmap.createBitmap(out, width, height, Bitmap.Config.ARGB_8888)
+            }
+            2 -> {
+                val out = IntArray(width * height)
+                var p = 0
+                for (i in out.indices) {
+                    val v = (pixels[p].toInt() and 0xFF) or ((pixels[p + 1].toInt() and 0xFF) shl 8)
+                    p += 2
+                    val r = ((v ushr 11) and 0x1F) * 255 / 31
+                    val g = ((v ushr 5) and 0x3F) * 255 / 63
+                    val b = (v and 0x1F) * 255 / 31
+                    out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                Bitmap.createBitmap(out, width, height, Bitmap.Config.ARGB_8888)
+            }
+            else -> null
+        }
+        bitmap?.asImageBitmap()
+    } catch (error: Exception) {
+        null
+    }
+}
+
+/**
+ * Maps a touch position inside the (Fit-letterboxed) display box to
+ * QEMU absolute pointer coordinates (0..0x7FFF per axis), or null when
+ * the touch lands in the letterbox bars outside the guest image.
+ */
+private fun guestAbsPosition(
+    position: androidx.compose.ui.geometry.Offset,
+    box: IntSize,
+    frameWidth: Int,
+    frameHeight: Int
+): Pair<Int, Int>? {
+    if (box.width <= 0 || box.height <= 0 || frameWidth <= 0 || frameHeight <= 0) return null
+    val boxAspect = box.width.toFloat() / box.height.toFloat()
+    val frameAspect = frameWidth.toFloat() / frameHeight.toFloat()
+    val dispW: Float
+    val dispH: Float
+    val offX: Float
+    val offY: Float
+    if (frameAspect > boxAspect) {
+        dispW = box.width.toFloat()
+        dispH = dispW / frameAspect
+        offX = 0f
+        offY = (box.height - dispH) / 2f
+    } else {
+        dispH = box.height.toFloat()
+        dispW = dispH * frameAspect
+        offY = 0f
+        offX = (box.width - dispW) / 2f
+    }
+    val nx = (position.x - offX) / dispW
+    val ny = (position.y - offY) / dispH
+    if (nx < 0f || nx > 1f || ny < 0f || ny > 1f) return null
+    return (nx * 32767f).toInt() to (ny * 32767f).toInt()
+}
