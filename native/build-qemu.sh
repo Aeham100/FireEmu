@@ -388,6 +388,7 @@ stage_archive() {
   name="$(basename "$src")"
   dest="$(realpath -m "$BUILD_DIR/$destdir/$name")"
   mkdir -p "$BUILD_DIR/$destdir"
+  if [ -e "$dest" ]; then echo "LINKDIAG staging collision (overwrite): $dest <- $src"; fi
   if [ "$(head -c 8 "$src")" = '!<thin>' ]; then
     ( cd "$(dirname "$src")" && "$AR" t "$src" | xargs -d '\n' "$AR" rcs "$dest" ) \
       || { echo "error: failed to normalise thin archive $src" >&2; exit 1; }
@@ -404,31 +405,21 @@ if [ -z "$QEMU_LINK_LINE" ]; then
   echo "error: qemu-system-arm link command not found via ninja -t commands" >&2
   exit 1
 fi
-# Meson puts most link operands in a response file (qemu-system-arm.rsp)
-# in the build root; the visible command line only carries a few.
-ARCHIVE_TOKENS="$QEMU_LINK_LINE"
-RSP_FILE="$(find "$BUILD_DIR/qemu-out-$ABI" -name 'qemu-system-arm.rsp' | head -1 || true)"
-echo "LINKDIAG rsp_file=[$RSP_FILE] linkline_len=${#QEMU_LINK_LINE}"
-if [ -n "$RSP_FILE" ] && [ -f "$RSP_FILE" ]; then
-  ARCHIVE_TOKENS="$(cat "$RSP_FILE") $QEMU_LINK_LINE"
-fi
-printf '%s\n' "$ARCHIVE_TOKENS" | tr -d '"' | tr ' \t' '\n' | grep -E '\.a$' | sort -u > "$BUILD_DIR/qemu-archives.txt"
-echo "LINKDIAG archives_found=$(wc -l < "$BUILD_DIR/qemu-archives.txt")"
-echo "==> Staging $(wc -l < "$BUILD_DIR/qemu-archives.txt") QEMU archives from the qemu-system-arm link line"
-while IFS= read -r rel; do
-  case "$rel" in
-    /*)
-      # Absolute path: an external sysroot archive resolved by meson
-      # (NDK libz.a, staged glib/pixman/...). Stage as sysroot.
-      stage_archive "$rel" lib-sysroot ;;
-    *)
-      if [ ! -f "$BUILD_DIR/qemu-out-$ABI/$rel" ]; then
-        echo "error: linked archive missing from build tree: $rel" >&2
-        exit 1
-      fi
-      stage_archive "$BUILD_DIR/qemu-out-$ABI/$rel" lib ;;
+# Meson/QEMU link structure varies (response files, whole-archive object
+# lists, ...). Diagnostics first, then stage every archive from the
+# build tree EXCEPT test archives (libtestqapi/libqos under tests/),
+# whose objects must not enter the --whole-archive link. Absolute-path
+# sysroot archives on the link line (NDK libz.a etc.) are staged too.
+echo "LINKDIAG linkline_len=${#QEMU_LINK_LINE} whole_archive=$(printf '%s' "$QEMU_LINK_LINE" | grep -o 'whole-archive' | wc -l) objects=$(printf '%s' "$QEMU_LINK_LINE" | grep -oE '[^ ]+\.o( |$)' | wc -l) archives=$(printf '%s' "$QEMU_LINK_LINE" | tr ' ' '\n' | grep -c '\.a$' || true)"
+printf '%s\n' "$QEMU_LINK_LINE" | tr -d '"' | tr ' \t' '\n' | grep -E '^/.*\.a$' | sort -u | while IFS= read -r abs; do
+  stage_archive "$abs" lib-sysroot
+done
+find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' | while IFS= read -r f; do
+  case "$f" in
+    */tests/*) echo "LINKDIAG skip test archive: $f"; continue ;;
   esac
-done < "$BUILD_DIR/qemu-archives.txt"
+  stage_archive "$f" lib
+done
 find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f" lib-sysroot; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
 if [ "$count" -eq 0 ]; then
