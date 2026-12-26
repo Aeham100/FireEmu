@@ -374,10 +374,19 @@ echo "==> Staging archives and headers into $BUILD_DIR"
 # (ld.lld: "could not get the buffer for a child of the archive").
 # Repack thin archives as normal ones from their member objects;
 # normal archives are copied unchanged.
+#
+# Staging layout (consumed by app/src/main/cpp/CMakeLists.txt):
+#   lib/         QEMU archives — linked --whole-archive (constructor-
+#                only registration objects must not be dropped)
+#   lib-sysroot/ glib/pixman/libffi/libiconv/pcre2 archives — linked as
+#                plain group archives (whole-archiving them causes
+#                duplicate symbols, e.g. locale_charset in both glib's
+#                bundled copy and libcharset.a)
 stage_archive() {
-  local src="$1" name dest
+  local src="$1" destdir="$2" name dest
   name="$(basename "$src")"
-  dest="$(realpath -m "$BUILD_DIR/lib/$name")"
+  dest="$(realpath -m "$BUILD_DIR/$destdir/$name")"
+  mkdir -p "$BUILD_DIR/$destdir"
   if [ "$(head -c 8 "$src")" = '!<thin>' ]; then
     ( cd "$(dirname "$src")" && "$AR" t "$src" | xargs -d '\n' "$AR" rcs "$dest" ) \
       || { echo "error: failed to normalise thin archive $src" >&2; exit 1; }
@@ -385,8 +394,8 @@ stage_archive() {
     cp -f "$src" "$dest"
   fi
 }
-find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -print0 | while IFS= read -r -d '' f; do stage_archive "$f"; done
-find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f"; done
+find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -print0 | while IFS= read -r -d '' f; do stage_archive "$f" lib; done
+find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f" lib-sysroot; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
 if [ "$count" -eq 0 ]; then
   echo "error: no static archives were produced" >&2

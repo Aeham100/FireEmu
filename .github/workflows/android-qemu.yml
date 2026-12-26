@@ -113,9 +113,10 @@ jobs:
           CODE1=$?
           cmake --build "$CB" -j"$(nproc)" --verbose > /tmp/core-link.log 2>&1
           CODE2=$?
+          tail -20 /tmp/core-cmake.log
           tail -20 /tmp/core-link.log
           if [ $CODE1 -ne 0 ] || [ $CODE2 -ne 0 ]; then
-            echo "::error::libfireemu_core link failed (cmake=$CODE1 build=$CODE2): $(grep -E 'error:|undefined reference|fatal' /tmp/core-link.log /tmp/core-cmake.log 2>/dev/null | head -10 | tr '\n' '|' | cut -c1-1400)"
+            echo "::error::libfireemu_core link failed (cmake=$CODE1 build=$CODE2): $(grep -E 'error:|undefined reference|fatal|CMake Error' /tmp/core-cmake.log /tmp/core-link.log 2>/dev/null | head -10 | tr '\n' '|' | cut -c1-1400)"
             exit 1
           fi
           SO="$CB/libfireemu_core.so"

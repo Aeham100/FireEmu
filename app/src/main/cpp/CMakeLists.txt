@@ -46,10 +46,10 @@ if(FIREEMU_WITH_QEMU)
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${QEMU_BUILD_DIR}/include)
 
-    # Static archives staged by native/build-qemu.sh into <dir>/lib.
-    # QEMU's meson build emits many interdependent archives; link them as
-    # a group so ordering does not matter. glib/pixman static archives
-    # cross-built for the target must be staged there as well.
+    # Static archives staged by native/build-qemu.sh: QEMU archives in
+    # <dir>/lib (linked --whole-archive, below), cross-built sysroot
+    # archives (glib/pixman/libffi/libiconv/pcre2) in <dir>/lib-sysroot
+    # (linked as plain group archives).
     file(GLOB QEMU_ARCHIVES "${QEMU_BUILD_DIR}/lib/*.a")
     if(NOT QEMU_ARCHIVES)
         message(FATAL_ERROR
@@ -78,8 +78,14 @@ if(FIREEMU_WITH_QEMU)
         endif()
     endforeach()
 
+    # Sysroot archives (glib/pixman/libffi/libiconv/pcre2): plain group
+    # members, NOT whole-archive — force-including them duplicates
+    # symbols against bundled copies (e.g. locale_charset).
+    file(GLOB SYSROOT_ARCHIVES "${QEMU_BUILD_DIR}/lib-sysroot/*.a")
+    list(SORT SYSROOT_ARCHIVES)
+
     target_link_libraries(fireemu_core PRIVATE
         "-Wl,--whole-archive" ${QEMU_WHOLE_ARCHIVES} "-Wl,--no-whole-archive"
-        "-Wl,--no-as-needed" "-Wl,--start-group" ${QEMU_UTIL_ARCHIVE} "-Wl,--end-group"
+        "-Wl,--no-as-needed" "-Wl,--start-group" ${SYSROOT_ARCHIVES} ${QEMU_UTIL_ARCHIVE} "-Wl,--end-group"
         z m dl)
 endif()
