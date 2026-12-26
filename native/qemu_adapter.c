@@ -61,7 +61,24 @@ typedef enum {
 } FeState;
 
 static pthread_mutex_t fe_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t fe_cond = PTHREAD_COND_INITIALIZER;
+/* fe_cond must use CLOCK_MONOTONIC: all timedwait deadlines below are
+ * computed with clock_gettime(CLOCK_MONOTONIC). With the default
+ * CLOCK_REALTIME cond, a monotonic abstime is far in the past and
+ * pthread_cond_timedwait returns ETIMEDOUT immediately. */
+static pthread_cond_t fe_cond;
+static pthread_once_t fe_cond_once = PTHREAD_ONCE_INIT;
+static void fe_cond_init(void)
+{
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&fe_cond, &attr);
+    pthread_condattr_destroy(&attr);
+}
+static void fe_ensure_cond(void)
+{
+    pthread_once(&fe_cond_once, fe_cond_init);
+}
 static FeState fe_state = FE_IDLE;
 static QemuConsole *fe_console;
 static DisplayChangeListener fe_dcl;
@@ -487,6 +504,7 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
                                int width, int height,
                                int ramMb, int cpuCores)
 {
+    fe_ensure_cond();
     static __thread char logbuf[2048];
     (void)width;
     (void)height;
