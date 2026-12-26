@@ -337,7 +337,11 @@ pushd "$BUILD_DIR/qemu-out-$ABI" >/dev/null
 # Force the real llvm-* binutils: QEMU's configure would otherwise pick
 # the NDK per-API wrappers (aarch64-linux-android26-ar), which meson's
 # linker detection does not recognise ("Unknown linker(s)").
+# PKG_CONFIG: QEMU's configure writes ${PKG_CONFIG-<prefix>pkg-config}
+# into the meson cross file; give it the absolute host pkg-config path
+# (our exported PKG_CONFIG_LIBDIR/PATH keep it on the staged sysroot).
 AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" STRIP="$STRIP" \
+PKG_CONFIG="$(command -v pkg-config)" \
 "$QEMU_SRC/configure" \
   --target-list=arm-softmmu \
   --cross-prefix="$TOOLCHAIN/bin/${TRIPLE}${API}-" \
