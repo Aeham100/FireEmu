@@ -3,10 +3,16 @@
  *
  * Built for QEMU's "virt" machine (ARMv7-A, cortex-a15): writes a marker
  * line to the PL011 UART0 at 0x09000000 (the adapter routes the guest
- * serial port to <userdata>/qemu-serial.log) and then idles in WFI.
- * The host driver (adapter_smoke.c) asserts on that marker, which proves
- * the whole path: adapter argv construction -> qemu_init -> TCG boot of
- * the wrapped boot.img kernel -> guest execution.
+ * serial port to <userdata>/qemu-serial.log) and then drives the
+ * adapter's virtio-gpu-pci device with a minimal polling driver: it
+ * creates a 2D resource, attaches this RAM as backing, puts it on
+ * scanout 0, transfers the pattern to the host and flushes. If every
+ * control command answers OK the guest prints FIREEMU_SMOKE_FRAME_OK,
+ * which (together with the host frame callback firing) proves the
+ * display path end-to-end. The host driver (adapter_smoke.c) asserts
+ * on the markers, which proves the whole path: adapter argv
+ * construction -> qemu_init -> TCG boot of the wrapped boot.img kernel
+ * -> guest execution.
  *
  * This is a test fixture, not a Firefox OS kernel; it must never be
  * booted as a "guest OS" by the app.
@@ -22,6 +28,8 @@ static void uart_putc(char c)
     }
     UART0_DR = (unsigned char)c;
 }
+
+static void gpu_smoke_test(void);
 
 /* Entry point: set a stack inside RAM (virt RAM base is 0x40000000),
  * call the C code, then idle forever. */
@@ -41,4 +49,518 @@ void kernel_main(void)
         uart_putc(*msg);
         msg++;
     }
+    gpu_smoke_test();
+}
+
+/* ------------------------------------------------------------------ */
+/* Minimal virtio-gpu driver: proves the adapter's display path       */
+/* end-to-end (guest draws a pattern, host frame callback fires).     */
+/* Freestanding, MMU off, identity-mapped physical addresses.         */
+/* ------------------------------------------------------------------ */
+
+static void uart_puts(const char *s)
+{
+    while (*s) {
+        uart_putc(*s++);
+    }
+}
+
+static void uart_puthex(unsigned int v)
+{
+    const char *digits = "0123456789abcdef";
+    int started = 0;
+    int i;
+    for (i = 28; i >= 0; i -= 4) {
+        unsigned int nib = (v >> i) & 0xFu;
+        if (nib || started || i == 0) {
+            uart_putc(digits[nib]);
+            started = 1;
+        }
+    }
+}
+
+#define ECAM_BASE 0x3f000000u
+
+static volatile unsigned int *pcicfg(unsigned int devfn, unsigned int off)
+{
+    return (volatile unsigned int *)(ECAM_BASE + (devfn << 12) + off);
+}
+
+/* Simple bump allocator over the 32-bit PCIe MMIO window (virt). */
+static unsigned int mmio_cursor = 0x10000000u;
+
+static unsigned int align_up(unsigned int v, unsigned int a)
+{
+    return (v + a - 1) & ~(a - 1);
+}
+
+/* Program one BAR into the 32-bit MMIO window; returns its base and
+ * reports via *is64_out whether the following slot is its high half. */
+static unsigned int program_bar(unsigned int devfn, unsigned int bar_idx,
+                                int *is64_out)
+{
+    volatile unsigned int *cfg = pcicfg(devfn, 0);
+    unsigned int off = 0x10u + bar_idx * 4u;
+    unsigned int orig = cfg[off / 4u];
+    unsigned int orig_hi = cfg[(off + 4u) / 4u];
+    unsigned int mask;
+    unsigned int size;
+    unsigned int base;
+    int is64 = ((orig >> 1) & 0x3u) == 0x2u;
+
+    *is64_out = is64;
+    cfg[off / 4u] = 0xFFFFFFFFu;
+    mask = cfg[off / 4u];
+    if (is64) {
+        unsigned int hi_mask;
+        unsigned long long m64;
+        cfg[(off + 4u) / 4u] = 0xFFFFFFFFu;
+        hi_mask = cfg[(off + 4u) / 4u];
+        m64 = ((unsigned long long)hi_mask << 32) | (mask & ~0xFu);
+        size = (unsigned int)(~m64 + 1u);
+        if (hi_mask != 0xFFFFFFFFu) {
+            /* Larger than the 32-bit window: leave unprogrammed. */
+            cfg[off / 4u] = orig;
+            cfg[(off + 4u) / 4u] = orig_hi;
+            *is64_out = 0;
+            return 0;
+        }
+    } else {
+        size = ~(mask & ~0xFu) + 1u;
+    }
+    if (size == 0) {
+        cfg[off / 4u] = orig;
+        if (is64) {
+            cfg[(off + 4u) / 4u] = orig_hi;
+        }
+        return 0;
+    }
+    mmio_cursor = align_up(mmio_cursor, size < 0x1000u ? 0x1000u : size);
+    base = mmio_cursor;
+    mmio_cursor += size;
+    cfg[off / 4u] = base | (orig & 0xFu);
+    if (is64) {
+        cfg[(off + 4u) / 4u] = 0;
+    }
+    return base;
+}
+
+struct virtio_cap {
+    unsigned int bar_base;
+    unsigned long long offset;
+    unsigned int length;
+};
+
+static unsigned int find_virtio_cap(unsigned int devfn, unsigned char cfg_type,
+                                    struct virtio_cap *out,
+                                    unsigned int bar_bases[6])
+{
+    volatile unsigned int *cfg = pcicfg(devfn, 0);
+    unsigned int pos = ((unsigned char *)cfg)[0x34];
+    int guard = 0;
+    while (pos && guard++ < 48) {
+        volatile unsigned char *cap =
+            (volatile unsigned char *)((unsigned char *)cfg + pos);
+        unsigned char cap_id = cap[0];
+        unsigned char next = cap[1];
+        unsigned char type = cap[3];
+        unsigned int bar = cap[4];
+        if (cap_id == 0x09 && type == cfg_type && bar < 6u &&
+            bar_bases[bar]) {
+            unsigned int lo = *(volatile unsigned int *)(cap + 8);
+            unsigned int hi = *(volatile unsigned int *)(cap + 12);
+            out->bar_base = bar_bases[bar];
+            out->offset = ((unsigned long long)hi << 32) | lo;
+            out->length = *(volatile unsigned int *)(cap + 16);
+            return 1;
+        }
+        pos = next;
+    }
+    return 0;
+}
+
+#define DESC_F_NEXT 1u
+#define DESC_F_WRITE 2u
+
+struct vq_desc {
+    unsigned long long addr;
+    unsigned int len;
+    unsigned short flags;
+    unsigned short next;
+};
+
+struct vq_avail {
+    unsigned short flags;
+    unsigned short idx;
+    unsigned short ring[64];
+    unsigned short used_event;
+};
+
+struct vq_used_elem {
+    unsigned int id;
+    unsigned int len;
+};
+
+struct vq_used {
+    unsigned short flags;
+    unsigned short idx;
+    struct vq_used_elem ring[64];
+    unsigned short avail_event;
+};
+
+static struct vq_desc gpu_desc[64];
+static struct vq_avail gpu_avail;
+static volatile struct vq_used gpu_used;
+static unsigned char gpu_cmd[1024] __attribute__((aligned(8)));
+static unsigned char gpu_resp[1024] __attribute__((aligned(8)));
+static unsigned char gpu_pixels[1024 * 768 * 4] __attribute__((aligned(8)));
+
+static volatile unsigned char *gpu_notify_base;
+static unsigned int gpu_notify_off;
+static unsigned int gpu_queue_size;
+static unsigned short gpu_avail_idx;
+static unsigned short gpu_used_seen;
+
+static void gpu_submit(unsigned int cmd_len, unsigned int resp_len)
+{
+    unsigned int slot = gpu_avail_idx & (gpu_queue_size - 1u);
+    unsigned int spins = 0;
+    gpu_desc[0].addr = (unsigned long long)(unsigned int)gpu_cmd;
+    gpu_desc[0].len = cmd_len;
+    gpu_desc[0].flags = DESC_F_NEXT;
+    gpu_desc[0].next = 1;
+    gpu_desc[1].addr = (unsigned long long)(unsigned int)gpu_resp;
+    gpu_desc[1].len = resp_len;
+    gpu_desc[1].flags = DESC_F_WRITE;
+    gpu_desc[1].next = 0;
+    gpu_avail.ring[slot] = 0;
+    __asm__ volatile("dsb" ::: "memory");
+    gpu_avail.idx = (unsigned short)(gpu_avail_idx + 1u);
+    gpu_avail_idx++;
+    __asm__ volatile("dsb" ::: "memory");
+    *(volatile unsigned short *)(gpu_notify_base + gpu_notify_off) = 0;
+    while (gpu_used.idx == gpu_used_seen && spins < 20000000u) {
+        spins++;
+    }
+    if (gpu_used.idx != gpu_used_seen) {
+        gpu_used_seen = gpu_used.idx;
+    }
+    __asm__ volatile("dsb" ::: "memory");
+}
+
+struct gpu_resp_hdr {
+    unsigned long long fence_id;
+    unsigned int type;
+    unsigned int padding;
+};
+
+/* Start one control command: zero cmd/resp buffers and fill the
+ * virtio_gpu_ctrl_hdr (type at 0, flags at 4, fence_id at 8,
+ * ctx_id at 16). Caller then fills command fields at offset 24+. */
+static void gpu_begin(unsigned int cmd_type)
+{
+    unsigned int *hdr = (unsigned int *)gpu_cmd;
+    unsigned int i;
+    for (i = 0; i < sizeof(gpu_cmd); i += 4) {
+        *(unsigned int *)(gpu_cmd + i) = 0;
+    }
+    for (i = 0; i < sizeof(gpu_resp); i += 4) {
+        *(unsigned int *)(gpu_resp + i) = 0;
+    }
+    hdr[0] = cmd_type;
+    hdr[1] = 0;
+}
+
+/* Submit the prepared command and return the response header type
+ * (offset 8: fence_id u64, then type u32). */
+static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
+{
+    gpu_submit(cmd_len, resp_len);
+    return ((struct gpu_resp_hdr *)gpu_resp)->type;
+}
+
+static int gpu_resp_ok(unsigned int resp)
+{
+    return resp >= 0x1100u && resp <= 0x11FFu;
+}
+
+static void gpu_smoke_test(void)
+{
+    unsigned int devfn;
+    unsigned int found = 0;
+    unsigned int bar_bases[6];
+    struct virtio_cap common, notify, device_cfg;
+    volatile unsigned char *ccfg;
+    unsigned int f0, f1;
+    unsigned int width = 800, height = 480;
+    unsigned int resp;
+    unsigned int x, y;
+    int i;
+
+    uart_puts("GPU: scanning PCI\n");
+    for (devfn = 0; devfn < 0x100u && !found; devfn++) {
+        volatile unsigned int *cfg = pcicfg(devfn, 0);
+        unsigned int id = cfg[0];
+        unsigned int vendor = id & 0xFFFFu;
+        unsigned int device = id >> 16;
+        /* Modern virtio-gpu PCI id 0x1050 (transitional 0x1010).
+         * Do not accept other virtio device types here. */
+        if (vendor == 0x1AF4u && (device == 0x1050u || device == 0x1010u)) {
+            found = devfn + 1u; /* devfn+1 so 0 stays "not found" */
+            uart_puts("GPU: virtio-gpu device ");
+            uart_puthex(device);
+            uart_puts(" at devfn ");
+            uart_puthex(devfn);
+            uart_puts("\n");
+        }
+    }
+    if (!found) {
+        uart_puts("GPUFAIL: no virtio-gpu-pci found\n");
+        return;
+    }
+    devfn = found - 1u;
+
+    for (i = 0; i < 6; i++) {
+        bar_bases[i] = 0;
+    }
+    /* Program every BAR (skipping high halves of 64-bit BARs) into
+     * the MMIO window; virtio caps then resolve to real bases. */
+    {
+        int prev64 = 0;
+        for (i = 0; i < 6; i++) {
+            int is64 = 0;
+            if (prev64) {
+                prev64 = 0;
+                continue;
+            }
+            bar_bases[i] = program_bar(devfn, (unsigned int)i, &is64);
+            prev64 = is64;
+        }
+    }
+    /* Enable MEM + BUSMASTER in the PCI command register. */
+    pcicfg(devfn, 0)[1] |= 0x6u;
+
+    if (!find_virtio_cap(devfn, 1, &common, bar_bases) ||
+        !find_virtio_cap(devfn, 2, &notify, bar_bases) ||
+        !find_virtio_cap(devfn, 4, &device_cfg, bar_bases)) {
+        uart_puts("GPUFAIL: virtio caps missing\n");
+        return;
+    }
+    ccfg = (volatile unsigned char *)common.bar_base + common.offset;
+
+#define CC32(off) (*(volatile unsigned int *)(ccfg + (off)))
+#define CC16(off) (*(volatile unsigned short *)(ccfg + (off)))
+#define CC8(off) (*(volatile unsigned char *)(ccfg + (off)))
+
+    CC8(0x14) = 0;
+    while (CC8(0x14) != 0) {
+    }
+    CC8(0x14) = 1; /* ACKNOWLEDGE */
+    CC8(0x14) |= 2; /* DRIVER */
+    CC32(0x00) = 0;
+    f0 = CC32(0x04);
+    CC32(0x00) = 1;
+    f1 = CC32(0x04);
+    uart_puts("GPU: features f0=");
+    uart_puthex(f0);
+    uart_puts(" f1=");
+    uart_puthex(f1);
+    uart_puts("\n");
+    /* Offer no optional features (no VIRGL/EDID): plain 2D only. */
+    CC32(0x08) = 0;
+    CC32(0x0C) = 0;
+    CC32(0x08) = 1;
+    CC32(0x0C) = 0;
+    CC8(0x14) |= 4; /* FEATURES_OK */
+    if ((CC8(0x14) & 4) == 0) {
+        uart_puts("GPUFAIL: FEATURES_OK rejected\n");
+        return;
+    }
+
+    CC16(0x16) = 0; /* queue_select = controlq */
+    gpu_queue_size = CC16(0x18);
+    if (gpu_queue_size < 2u || gpu_queue_size > 64u) {
+        uart_puts("GPUFAIL: controlq size ");
+        uart_puthex(gpu_queue_size);
+        uart_puts("\n");
+        return;
+    }
+    CC32(0x20) = (unsigned int)gpu_desc;
+    CC32(0x24) = 0;
+    CC32(0x28) = (unsigned int)&gpu_avail;
+    CC32(0x2C) = 0;
+    CC32(0x30) = (unsigned int)&gpu_used;
+    CC32(0x34) = 0;
+    CC16(0x1C) = 1; /* queue_enable */
+    gpu_notify_base = (volatile unsigned char *)notify.bar_base +
+                      notify.offset;
+    gpu_notify_off = CC16(0x1E);
+    gpu_avail_idx = 0;
+    gpu_used_seen = 0;
+    CC8(0x14) |= 8; /* DRIVER_OK */
+
+    {
+        volatile unsigned int *dcfg =
+            (volatile unsigned int *)device_cfg.bar_base +
+            device_cfg.offset;
+        uart_puts("GPU: scanouts=");
+        uart_puthex(dcfg[2]);
+        uart_puts("\n");
+        if (dcfg[2] == 0) {
+            uart_puts("GPUFAIL: no scanouts\n");
+            return;
+        }
+    }
+
+    /* GET_DISPLAY_INFO (0x0100): header only. Response modes[0] is a
+     * virtio_gpu_rect (x,y,w,h) + enabled + flags at resp+16. */
+    gpu_begin(0x0100u);
+    resp = gpu_finish(24u, 1024u);
+    uart_puts("GPU: display_info resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    {
+        unsigned int *mode = (unsigned int *)(gpu_resp + 16);
+        if (gpu_resp_ok(resp) && mode[4] != 0) {
+            width = mode[2];
+            height = mode[3];
+        }
+    }
+    if (width == 0 || width > 1024u) {
+        width = 800;
+    }
+    if (height == 0 || height > 768u) {
+        height = 480;
+    }
+    uart_puts("GPU: mode ");
+    uart_puthex(width);
+    uart_puts("x");
+    uart_puthex(height);
+    uart_puts("\n");
+
+    /* RESOURCE_CREATE_2D (0x0101): resource_id@24, format@28,
+     * width@32, height@36, stride@40, size@44. Format 1 =
+     * B8G8R8A8_UNORM. */
+    gpu_begin(0x0101u);
+    {
+        unsigned int *c = (unsigned int *)gpu_cmd;
+        c[6] = 1;
+        c[7] = 1;
+        c[8] = width;
+        c[9] = height;
+        c[10] = width * 4u;
+        c[11] = width * height * 4u;
+    }
+    resp = gpu_finish(48u, 64u);
+    uart_puts("GPU: create_2d resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    if (!gpu_resp_ok(resp)) {
+        uart_puts("GPUFAIL: create_2d\n");
+        return;
+    }
+
+    /* Fill the backing store with a border+gradient pattern. */
+    for (y = 0; y < height; y++) {
+        for (x = 0; x < width; x++) {
+            unsigned char *p = gpu_pixels + (y * width + x) * 4u;
+            if (x < 8u || y < 8u || x >= width - 8u || y >= height - 8u) {
+                p[0] = 0xFF;
+                p[1] = 0xFF;
+                p[2] = 0xFF;
+                p[3] = 0xFF;
+            } else {
+                p[0] = (unsigned char)(0x40u + (x * 0xBFu) / (width ? width : 1u));
+                p[1] = (unsigned char)(0x40u + (y * 0xBFu) / (height ? height : 1u));
+                p[2] = 0x80;
+                p[3] = 0xFF;
+            }
+        }
+    }
+
+    /* RESOURCE_ATTACH_BACKING (0x0102): resource_id@24, nr_entries@28,
+     * entry {addr u64@32, length u32@40, padding@44}. */
+    gpu_begin(0x0102u);
+    {
+        unsigned int *c = (unsigned int *)gpu_cmd;
+        unsigned long long *addr =
+            (unsigned long long *)(gpu_cmd + 32);
+        unsigned int *len = (unsigned int *)(gpu_cmd + 40);
+        c[6] = 1; /* resource_id */
+        c[7] = 1; /* nr_entries */
+        *addr = (unsigned long long)(unsigned int)gpu_pixels;
+        *len = width * height * 4u;
+    }
+    resp = gpu_finish(48u, 64u);
+    uart_puts("GPU: attach resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    if (!gpu_resp_ok(resp)) {
+        uart_puts("GPUFAIL: attach\n");
+        return;
+    }
+
+    /* SET_SCANOUT (0x0104): rect@24 (x,y,w,h), scanout_id@40,
+     * resource_id@44. */
+    gpu_begin(0x0104u);
+    {
+        unsigned int *c = (unsigned int *)(gpu_cmd + 24);
+        c[0] = 0;
+        c[1] = 0;
+        c[2] = width;
+        c[3] = height;
+        c[4] = 0;
+        c[5] = 1;
+    }
+    resp = gpu_finish(48u, 64u);
+    uart_puts("GPU: scanout resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    if (!gpu_resp_ok(resp)) {
+        uart_puts("GPUFAIL: scanout\n");
+        return;
+    }
+
+    /* TRANSFER_TO_HOST_2D (0x0106): rect@24, offset u64@40,
+     * resource_id@48. */
+    gpu_begin(0x0106u);
+    {
+        unsigned int *c = (unsigned int *)(gpu_cmd + 24);
+        unsigned long long *off = (unsigned long long *)(gpu_cmd + 40);
+        c[0] = 0;
+        c[1] = 0;
+        c[2] = width;
+        c[3] = height;
+        *off = 0;
+        c[6] = 1;
+    }
+    resp = gpu_finish(56u, 64u);
+    uart_puts("GPU: transfer resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    if (!gpu_resp_ok(resp)) {
+        uart_puts("GPUFAIL: transfer\n");
+        return;
+    }
+
+    /* RESOURCE_FLUSH (0x0105): rect@24, resource_id@40. */
+    gpu_begin(0x0105u);
+    {
+        unsigned int *c = (unsigned int *)(gpu_cmd + 24);
+        c[0] = 0;
+        c[1] = 0;
+        c[2] = width;
+        c[3] = height;
+        c[4] = 1;
+    }
+    resp = gpu_finish(48u, 64u);
+    uart_puts("GPU: flush resp=");
+    uart_puthex(resp);
+    uart_puts("\n");
+    if (!gpu_resp_ok(resp)) {
+        uart_puts("GPUFAIL: flush\n");
+        return;
+    }
+
+    uart_puts("FIREEMU_SMOKE_FRAME_OK\n");
 }
