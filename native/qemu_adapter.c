@@ -403,12 +403,7 @@ static void *engine_thread(void *opaque)
      * BQL held by this thread (bql_lock_impl asserts if re-locked), so
      * registration, the main loop and cleanup must all run here --
      * handing BQL ownership to a second thread aborts (134) or stalls. */
-    fprintf(stderr, "FE-DEBUG engine thread: calling qemu_init (argc=%d)\n", cfg->argc);
-    fflush(stderr);
     qemu_init(cfg->argc, cfg->argv);
-    fprintf(stderr, "FE-DEBUG engine thread: qemu_init returned (bql_locked=%d)\n",
-            bql_locked());
-    fflush(stderr);
 
     /* Register the display listener before the main loop starts. */
     fe_console = qemu_console_lookup_by_index(0);
@@ -424,8 +419,6 @@ static void *engine_thread(void *opaque)
             register_displaychangelistener(&fe_dcl);
         }
     }
-    fprintf(stderr, "FE-DEBUG engine thread: listener done, setting RUNNING\n");
-    fflush(stderr);
 
     /* QEMU consumed kernel/ramdisk files during init; remove temps. */
     if (cfg->split.kernel_path) {
@@ -441,11 +434,7 @@ static void *engine_thread(void *opaque)
 
     fe_set_state(FE_RUNNING);
 
-    fprintf(stderr, "FE-DEBUG engine thread: calling qemu_main_loop\n");
-    fflush(stderr);
     int status = qemu_main_loop();
-    fprintf(stderr, "FE-DEBUG engine thread: qemu_main_loop returned %d\n", status);
-    fflush(stderr);
     if (fe_console) {
         unregister_displaychangelistener(&fe_dcl);
     }

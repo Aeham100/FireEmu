@@ -180,19 +180,6 @@ jobs:
         run: |
           set +e
           mkdir -p smoke-work
-          ( for i in $(seq 1 40); do
-              sleep 2
-              PID=$(pidof adapter_smoke 2>/dev/null | awk '{print $1}')
-              echo "POLLDBG t=$((i*2))s pid=$PID tasks=$(ls /proc/$PID/task 2>/dev/null | wc -l)" 
-              [ -n "$PID" ] || continue
-              for t in /proc/$PID/task/*; do
-                TID=$(basename "$t")
-                ST=$(awk '{n=0; for(i=length($0);i>0;i--){if(substr($0,i,1)==")"){n=i;break}}; s=substr($0,n+2); split(s,a," "); printf "%s/%s", a[1], a[12]}' "$t/stat" 2>/dev/null)
-                SY=$(awk '{print $1}' "$t/syscall" 2>/dev/null)
-                echo "POLL t=$((i*2))s tid=$TID state=$ST sys=$SY"
-              done
-            done >> /tmp/poll.log 2>/dev/null ) &
-          POLLPID=$!
           export FIREEMU_QEMU_DATA_DIR="$PWD/qemu-src/pc-bios"
           ls -la "$FIREEMU_QEMU_DATA_DIR/efi-virtio.rom" || echo "efi-virtio.rom NOT FOUND in pc-bios"
           timeout 180 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
@@ -200,26 +187,11 @@ jobs:
           SPID=$!
           wait $SPID
           CODE=$?
-          kill $POLLPID 2>/dev/null || true
-          if [ $CODE -ne 0 ]; then
-            grep '^STACKOFF' /tmp/adapter-smoke.log > /tmp/stackoffs.txt 2>/dev/null || true
-            : > /tmp/addr2line.txt
-            for tid in $(grep -oE 'tid=[0-9]+' /tmp/stackoffs.txt | sort -u | cut -d= -f2); do
-              echo "== tid $tid ==" >> /tmp/addr2line.txt
-              O=$(grep "tid=$tid map=exe" /tmp/stackoffs.txt | sed -E 's/.* off=0x([0-9a-f]+).*/0x\1/' | head -12 | tr '\n' ' ')
-              [ -n "$O" ] && addr2line -e ./adapter_smoke -f -C $O >> /tmp/addr2line.txt 2>/dev/null
-            done
-            BTO=$(grep -oE '\(\+0x[0-9a-f]+\)' /tmp/diag.log | tr -d '()' | head -240 | tr '\n' ' ')
-            { echo "== BT ask =="; [ -n "$BTO" ] && addr2line -e ./adapter_smoke -f -C $BTO; } >> /tmp/addr2line.txt 2>/dev/null || true
-            LIBCP=$(ldd ./adapter_smoke 2>/dev/null | awk '/libc\.so/{print $3; exit}')
-            LIBCO=$(grep -oE 'libc\.so\.6\(\+0x[0-9a-f]+\)' /tmp/diag.log | grep -oE '0x[0-9a-f]+' | sort -u | head -8 | tr '\n' ' ')
-            { echo "== libc BT =="; { [ -n "$LIBCO" ] && [ -n "$LIBCP" ]; } && addr2line -e "$LIBCP" -f $LIBCO; } >> /tmp/addr2line.txt 2>/dev/null || true
-          fi
           cat /tmp/adapter-smoke.log
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || BTRES: $(grep -A90 '== BT ask ==' /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-600) || TG: $(grep -E 'TGRC|HND|BTTARGET' /tmp/diag.log | tail -14 | tr '\n' '|' | cut -c1-420) || POLL: $(tail -8 /tmp/poll.log 2>/dev/null | tr '\n' '|' | cut -c1-480) || ROMn=$(grep -c romfile /tmp/adapter-smoke.log 2>/dev/null) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'CHECK|SMOKE' /tmp/adapter-smoke.log | tail -10 | tr '\n' '|' | cut -c1-1200)"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."
