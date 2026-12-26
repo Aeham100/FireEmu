@@ -665,6 +665,22 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
     PUSH("-device"); PUSH("virtio-blk-device,drive=hd-userdata");
     PUSH("-drive"); PUSHF("file=%s,format=raw,if=none,id=hd-sdcard", sdcard_img);
     PUSH("-device"); PUSH("virtio-blk-device,drive=hd-sdcard");
+    /* Display: give the guest a real GPU so QEMU creates a graphical
+     * console surface for the frame-callback/input path to bind to,
+     * even headless. A guest still needs its own virtio-gpu driver to
+     * draw anything; until then no frames are produced (honestly). */
+    PUSH("-device"); PUSH("virtio-gpu-pci");
+    /* Network: user-mode NAT (slirp is built into both the host smoke
+     * core and the Android cross-build). Guests need a virtio-net
+     * driver to use it. */
+    PUSH("-netdev"); PUSH("user,id=net0");
+    PUSH("-device"); PUSH("virtio-net-pci,netdev=net0");
+    /* Audio: HDA controller on the "none" audiodev backend (an
+     * embedded library must not grab host audio devices). Guests
+     * need an HDA driver to produce sound. */
+    PUSH("-audiodev"); PUSH("none,id=audio0");
+    PUSH("-device"); PUSH("intel-hda");
+    PUSH("-device"); PUSH("hda-duplex,audiodev=audio0");
     PUSH("-display"); PUSH("none");
     PUSH("-no-reboot");
     PUSH("-serial"); PUSHF("file:%s/qemu-serial.log", userdataPath);

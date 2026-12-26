@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build pkg-config curl make flex bison \
-            qemu-user gcc-arm-linux-gnueabi
+            qemu-user gcc-arm-linux-gnueabi android-tools-fsutils e2fsprogs
           python3 -m pip install --break-system-packages "meson==1.4.1" \
             || python3 -m pip install --user "meson==1.4.1"
           meson --version; ninja --version; pkg-config --version
@@ -70,6 +70,9 @@ jobs:
           install_pkg "platforms;android-35" "build-tools;35.0.0"
           install_pkg "ndk;27.1.12297006"
           install_pkg "cmake;3.22.1"
+          # arm64 system image: only used to extract the real Bionic
+          # dynamic linker + libraries for the .so execution proof.
+          install_pkg "system-images;android-35;google_apis;arm64-v8a"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "NDK_DIR=$SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
@@ -227,6 +230,78 @@ jobs:
             exit 1
           fi
           echo "Cross-built arm64 core executed the smoke guest to FIREEMU_SMOKE_OK under qemu-aarch64."
+
+      - name: Execute linked libfireemu_core.so under Bionic linker64 (qemu-aarch64)
+        if: success()
+        run: |
+          set +e
+          # Stronger proof than the static harness above: load the
+          # actual shipped libfireemu_core.so with the real Bionic
+          # dynamic linker (extracted from the arm64 emulator system
+          # image) under qemu-aarch64 user-mode, via a small PIE
+          # harness linked against the .so. This exercises the .so's
+          # own DT_NEEDED resolution, symbol exports and adapter code
+          # exactly as built for the APK. Still not ART/on-device.
+          CLANG="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          RE="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          CB="$RUNNER_TEMP/core-build"
+          SO="$CB/libfireemu_core.so"
+          [ -f "$SO" ] || { echo "::error::linked .so not found at $SO (link-check step must run first)"; exit 1; }
+          echo "::warning::libfireemu_core.so dynamic section:"
+          $RE -dW "$SO" 2>/dev/null | grep -E 'NEEDED|SONAME' | sed 's/^/::warning::  /' | cut -c1-220
+          "$CLANG" --target=aarch64-linux-android26 -O1 -g -std=gnu11 \
+            -Iapp/src/main/cpp -c native/test/adapter_smoke.c -o /tmp/adapter_smoke-dyn.o \
+            > /tmp/dyn-harness.log 2>&1 || {
+              echo "::error::dyn harness compile failed: $(grep -E 'error|fatal' /tmp/dyn-harness.log | head -5 | tr '\n' '|' | cut -c1-1000)"; exit 1; }
+          "$CLANG" --target=aarch64-linux-android26 -O1 -g \
+            /tmp/adapter_smoke-dyn.o -L"$CB" -lfireemu_core -o /tmp/adapter_smoke_dyn \
+            >> /tmp/dyn-harness.log 2>&1 || {
+              echo "::error::dyn harness link failed: $(grep -E 'error|undefined' /tmp/dyn-harness.log | head -8 | tr '\n' '|' | cut -c1-1200)"; exit 1; }
+          file /tmp/adapter_smoke_dyn
+          $RE -dW /tmp/adapter_smoke_dyn 2>/dev/null | grep -E 'NEEDED|SONAME|RPATH|RUNPATH' | head -8 | sed 's/^/::warning::harness: /' | cut -c1-220
+          $RE -lW /tmp/adapter_smoke_dyn 2>/dev/null | grep -i interp | sed 's/^/::warning::harness: /' | cut -c1-220
+          # Assemble a Bionic sysroot: real linker64 + core libraries
+          # from the arm64 system image (version-matched), plus the .so.
+          SYSROOT="$RUNNER_TEMP/bionic-sysroot"
+          mkdir -p "$SYSROOT/system/bin" "$SYSROOT/system/lib64"
+          IMG="$ANDROID_HOME/system-images/android-35/google_apis/arm64-v8a/system.img"
+          [ -f "$IMG" ] || { echo "::error::arm64 system image not found at $IMG"; exit 1; }
+          RAW="$RUNNER_TEMP/system-raw.img"
+          if [ "$(head -c 3 "$IMG" | od -An -tx1 | tr -d ' ')" = "3aff26" ]; then
+            simg2img "$IMG" "$RAW" >> /tmp/dyn-harness.log 2>&1 || {
+              echo "::error::simg2img failed: $(tail -c 600 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-600)"; exit 1; }
+          else
+            cp "$IMG" "$RAW"
+          fi
+          extract() {
+            debugfs -R "dump $1 $2" "$RAW" >> /tmp/dyn-harness.log 2>&1
+          }
+          extract /system/bin/linker64 "$SYSROOT/system/bin/linker64" || {
+            echo "::error::linker64 extraction failed: $(tail -c 800 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
+          chmod +x "$SYSROOT/system/bin/linker64"
+          file "$SYSROOT/system/bin/linker64"
+          for lib in libc.so libm.so libdl.so; do
+            extract "/system/lib64/$lib" "$SYSROOT/system/lib64/$lib" || {
+              echo "::error::extraction of $lib failed"; exit 1; }
+          done
+          extract /system/lib64/libz.so "$SYSROOT/system/lib64/libz.so" || echo "::warning::libz.so not in image (continuing)"
+          cp "$SO" "$SYSROOT/system/lib64/libfireemu_core.so"
+          ls -la "$SYSROOT/system/bin" "$SYSROOT/system/lib64"
+          mkdir -p smoke-work-dyn
+          export FIREEMU_QEMU_DATA_DIR="$PWD/app/src/main/assets/qemu-data"
+          export FIREEMU_SMOKE_MARKER_TIMEOUT=300
+          timeout 900 qemu-aarch64 -L "$SYSROOT" -E LD_LIBRARY_PATH=/system/lib64 \
+            /tmp/adapter_smoke_dyn "$PWD/smoke-boot.img" "$PWD/smoke-work-dyn" \
+            > /tmp/dyn-smoke.log 2>&1
+          CODE=$?
+          cat /tmp/dyn-smoke.log
+          echo "--- guest serial log (smoke-work-dyn/userdata/qemu-serial.log) ---"
+          tail -20 smoke-work-dyn/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
+          if [ $CODE -ne 0 ] || ! grep -q 'SMOKE PASS' /tmp/dyn-smoke.log; then
+            echo "::error::dynamic .so execution failed (exit $CODE): $(grep -E 'CHECK|SMOKE|error|linker|dlopen|symbol|undefined|cannot' /tmp/dyn-smoke.log | tail -10 | tr '\n' '|' | cut -c1-1200)"
+            exit 1
+          fi
+          echo "Linked libfireemu_core.so, loaded by Bionic linker64 under qemu-aarch64, executed the smoke guest to FIREEMU_SMOKE_OK."
 
       - name: Build linked APK (assembleDebug with the QEMU core)
         if: success()

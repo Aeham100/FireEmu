@@ -349,7 +349,7 @@ PKG_CONFIG="$(command -v pkg-config)" \
   --cross-prefix="$TOOLCHAIN/bin/${TRIPLE}${API}-" \
   --cc="$CC" --cxx="$CXX" \
   --disable-kvm --disable-werror --disable-docs --disable-gtk --disable-sdl \
-  --disable-slirp --disable-curses --disable-vnc --disable-spice \
+  --disable-curses --disable-vnc --disable-spice \
   --disable-dbus-display \
   --disable-curl --disable-libiscsi --disable-smartcard \
   -Dvhost_user=disabled -Dvhost_kernel=disabled -Dvhost_net=disabled \
