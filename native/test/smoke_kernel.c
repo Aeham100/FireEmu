@@ -460,8 +460,11 @@ static void gpu_smoke_test(void)
         return;
     }
 
-    /* Fill the backing store with a border+gradient pattern. */
+    /* Fill the backing store with a border+gradient pattern.
+     * No division anywhere in this file: -nostdlib has no libgcc, so
+     * / and % would pull in __aeabi_uidiv and fail the link. */
     for (y = 0; y < height; y++) {
+        unsigned int gv = 0x40u + ((y >> 1) & 0x7Fu);
         for (x = 0; x < width; x++) {
             unsigned char *p = gpu_pixels + (y * width + x) * 4u;
             if (x < 8u || y < 8u || x >= width - 8u || y >= height - 8u) {
@@ -470,8 +473,8 @@ static void gpu_smoke_test(void)
                 p[2] = 0xFF;
                 p[3] = 0xFF;
             } else {
-                p[0] = (unsigned char)(0x40u + (x * 0xBFu) / (width ? width : 1u));
-                p[1] = (unsigned char)(0x40u + (y * 0xBFu) / (height ? height : 1u));
+                p[0] = (unsigned char)(0x40u + ((x >> 2) & 0x7Fu));
+                p[1] = (unsigned char)gv;
                 p[2] = 0x80;
                 p[3] = 0xFF;
             }
