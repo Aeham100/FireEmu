@@ -890,6 +890,9 @@ static int input_run_one(unsigned int devfn)
                       notify.offset;
     inp_notify_off = ICC16(0x1E);
     ICC8(0x14) |= 8; /* DRIVER_OK */
+    uart_puts("INPUT: status=");
+    uart_puthex(ICC8(0x14));
+    uart_puts("\n");
 
     {
         volatile unsigned char *dcfg = (volatile unsigned char *)(
@@ -927,7 +930,10 @@ static int input_run_one(unsigned int devfn)
     inp_avail_tail = (unsigned short)nbuf;
     inp_notify();
 
-    while (!key_ok || !ptr_ok) {
+    /* Break on either event type: a keyboard device can only
+     * produce EV_KEY, a tablet only EV_ABS. Flags accumulate
+     * across devices in input_smoke_test(). */
+    while (!key_ok && !ptr_ok) {
         if (inp_used.idx != seen) {
             unsigned int id =
                 inp_used.ring[seen & (inp_qsize - 1u)].id;
@@ -961,8 +967,11 @@ static int input_run_one(unsigned int devfn)
             inp_avail_tail++;
             __asm__ volatile("dsb" ::: "memory");
             inp_avail.idx = inp_avail_tail;
-            inp_notify();
-        } else if (++spins > 60000000u) {
+            /* NB: do NOT kick here — add-backs are not read until
+             * the next queue kick (split-queue semantics); the
+             * harness re-notifies on each injected event, which
+             * is what makes this repost visible to QEMU. */
+        } else if (++spins > 20000000u) {
             break;
         }
     }
