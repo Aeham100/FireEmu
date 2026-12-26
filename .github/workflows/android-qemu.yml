@@ -117,6 +117,7 @@ jobs:
           tail -20 /tmp/core-link.log
           if [ $CODE1 -ne 0 ] || [ $CODE2 -ne 0 ]; then
             echo "::error::libfireemu_core link failed (cmake=$CODE1 build=$CODE2): $(grep -E 'error:|undefined reference|fatal|CMake Error' /tmp/core-cmake.log /tmp/core-link.log 2>/dev/null | head -10 | tr '\n' '|' | cut -c1-1400)"
+            echo "::error::linkdiag: $(grep LINKDIAG /tmp/build-qemu.log 2>/dev/null | tr '\n' ' ' | cut -c1-400)"
             echo "::error::staged QEMU archives: $(ls "$QEMU_ANDROID_BUILD/lib" 2>/dev/null | tr '\n' ' ' | cut -c1-900)"
             echo "::error::staged sysroot archives: $(ls "$QEMU_ANDROID_BUILD/lib-sysroot" 2>/dev/null | tr '\n' ' ' | cut -c1-500)"
             exit 1
