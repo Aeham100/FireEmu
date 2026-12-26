@@ -351,6 +351,8 @@ PKG_CONFIG="$(command -v pkg-config)" \
   --disable-slirp --disable-curses --disable-vnc --disable-spice \
   --disable-dbus-display \
   --disable-curl --disable-libiscsi --disable-smartcard \
+  -Dvhost_user=disabled -Dvhost_kernel=disabled -Dvhost_net=disabled \
+  -Dvhost_crypto=disabled -Dvhost_vdpa=disabled \
   --enable-tcg 2>&1 | tee configure.log || {
     echo "error: QEMU configure failed; see configure.log" >&2; exit 1; }
 
