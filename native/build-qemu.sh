@@ -79,13 +79,14 @@ export PKG_CONFIG_LIBDIR="$PKGDIR"
 export PKG_CONFIG_PATH=""
 
 fetch_tarball() {
-  # fetch_tarball <url> <destdir>
+  # fetch_tarball <url> <destdir> — returns non-zero on download failure
+  # so callers can try a mirror with ||.
   local url="$1" dest="$2"
   if [ ! -d "$dest" ]; then
     echo "==> Downloading $url"
     local tmp
     tmp="$(mktemp -d)"
-    curl -fsSL -o "$tmp/pkg.tarball" "$url" || { echo "error: download failed: $url" >&2; exit 1; }
+    curl -fsSL -o "$tmp/pkg.tarball" "$url" || { echo "error: download failed: $url" >&2; rm -rf "$tmp"; return 1; }
     tar -xf "$tmp/pkg.tarball" -C "$tmp"
     # tarball top-level dir may be nested once (gitlab archives)
     local top
@@ -134,7 +135,7 @@ EOF
 else
   echo "==> Building libffi $LIBFFI_VERSION for $ABI (NDK sysroot has none)"
   LIBFFI_SRC="$BUILD_DIR/src/libffi-$LIBFFI_VERSION"
-  fetch_tarball "https://github.com/libffi/libffi/releases/download/v$LIBFFI_VERSION/libffi-$LIBFFI_VERSION.tar.gz" "$LIBFFI_SRC"
+  fetch_tarball "https://github.com/libffi/libffi/releases/download/v$LIBFFI_VERSION/libffi-$LIBFFI_VERSION.tar.gz" "$LIBFFI_SRC" || { echo "error: libffi download failed" >&2; exit 1; }
   mkdir -p "$BUILD_DIR/libffi-out-$ABI" && pushd "$BUILD_DIR/libffi-out-$ABI" >/dev/null
   "$LIBFFI_SRC/configure" \
     --host="$TRIPLE" --prefix="$STAGE" \
@@ -161,6 +162,41 @@ Cflags: -I\${includedir}
 EOF
   fi
 fi
+
+# --------------------------------------------------------------- libiconv
+# glib 2.80 requires iconv (meson.build: dependency('iconv')) and Bionic
+# at API 26 does not provide it, so build GNU libiconv (static) into the
+# staged sysroot. libglib's g_convert then works for real.
+LIBICONV_VERSION="${LIBICONV_VERSION:-1.18}"
+echo "==> Building libiconv $LIBICONV_VERSION for $ABI"
+LIBICONV_SRC="$BUILD_DIR/src/libiconv-$LIBICONV_VERSION"
+fetch_tarball "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-$LIBICONV_VERSION.tar.gz" "$LIBICONV_SRC" \
+  || fetch_tarball "https://mirrors.kernel.org/gnu/libiconv/libiconv-$LIBICONV_VERSION.tar.gz" "$LIBICONV_SRC" || { echo "error: libiconv download failed (gnu.org + mirror)" >&2; exit 1; }
+mkdir -p "$BUILD_DIR/libiconv-out-$ABI" && pushd "$BUILD_DIR/libiconv-out-$ABI" >/dev/null
+"$LIBICONV_SRC/configure" \
+  --host="$TRIPLE" --prefix="$STAGE" \
+  --enable-static --disable-shared \
+  CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
+  CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: libiconv configure failed; see configure.log" >&2; exit 1; }
+make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -3
+make install 2>&1 | tail -3
+popd >/dev/null
+find "$STAGE" -name 'iconv.pc' -exec cp {} "$PKGDIR/iconv.pc" \; 2>/dev/null || true
+if [ ! -f "$PKGDIR/iconv.pc" ]; then
+  cat > "$PKGDIR/iconv.pc" <<EOF
+prefix=$STAGE
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: iconv
+Description: GNU libiconv
+Version: $LIBICONV_VERSION
+Libs: -L\${libdir} -liconv
+Cflags: -I\${includedir}
+EOF
+fi
+pkg-config --exists iconv || { echo "error: staged iconv not visible via pkg-config" >&2; exit 1; }
 
 # ------------------------------------------------------------- meson setup
 CROSS_FILE="$BUILD_DIR/cross-$ABI.txt"
@@ -204,7 +240,7 @@ if [ -n "${FIREEMU_GLIB_PREFIX:-}" ]; then
 else
   # ------------------------------------------------------------------ glib
   GLIB_SRC="$BUILD_DIR/src/glib-$GLIB_VERSION"
-  fetch_tarball "https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-$GLIB_VERSION.tar.xz" "$GLIB_SRC"
+  fetch_tarball "https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-$GLIB_VERSION.tar.xz" "$GLIB_SRC" || { echo "error: glib download failed" >&2; exit 1; }
   # Option types verified against glib 2.80.5 meson_options.txt:
   # xattr/tests/documentation/dtrace/systemtap are boolean; the rest
   # feature. (fam/bootloader/iconv options do not exist in glib 2.80.)
@@ -216,7 +252,7 @@ else
     -Dlibelf=disabled
   # ---------------------------------------------------------------- pixman
   PIXMAN_SRC="$BUILD_DIR/src/pixman-$PIXMAN_VERSION"
-  fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC"
+  fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC" || { echo "error: pixman download failed" >&2; exit 1; }
   run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
     -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=false \
     -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
