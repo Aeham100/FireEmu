@@ -17,10 +17,19 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // The native core is built for every ABI Android Studio ships to a
-        // device/emulator. The QEMU-linked build follows the same ABIs.
+        val withQemu = project.findProperty("fireemuWithQemu")?.toString() == "true"
+
+        // The stub core is built for every ABI. The QEMU-linked build is
+        // restricted to arm64-v8a: native/build-qemu.sh staging is
+        // per-ABI and CI currently produces arm64-v8a only (compiling
+        // the adapter for armeabi-v7a against arm64-generated QEMU
+        // headers fails, e.g. no __int128_t on 32-bit ARM).
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            if (withQemu) {
+                abiFilters += "arm64-v8a"
+            } else {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
         }
 
         externalNativeBuild {
@@ -29,7 +38,6 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static")
                 // Optional QEMU-linked core (see native/README.md):
                 //   ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=/path/to/qemu-build
-                val withQemu = project.findProperty("fireemuWithQemu")?.toString() == "true"
                 val qemuDir = project.findProperty("qemuBuildDir")?.toString()
                 if (withQemu) {
                     arguments += listOf("-DFIREEMU_WITH_QEMU=ON")
