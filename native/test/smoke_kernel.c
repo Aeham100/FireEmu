@@ -290,8 +290,15 @@ static void gpu_begin(unsigned int cmd_type)
  * (offset 8: fence_id u64, then type u32). */
 static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
 {
+    unsigned int type;
     gpu_submit(cmd_len, resp_len);
-    return ((struct gpu_resp_hdr *)gpu_resp)->type;
+    type = ((struct gpu_resp_hdr *)gpu_resp)->type;
+    uart_puts("GPU: submit usedidx=");
+    uart_puthex(gpu_used.idx);
+    uart_puts(" type=");
+    uart_puthex(type);
+    uart_puts("\n");
+    return type;
 }
 
 static int gpu_resp_ok(unsigned int resp)
@@ -311,6 +318,32 @@ static void gpu_smoke_test(void)
     unsigned int resp;
     unsigned int x, y;
     int i;
+
+    /* Do not trust .bss zeroing by the loader: print initial queue
+     * state, then explicitly clear all queue structures. */
+    uart_puts("GPU: usedidx=");
+    uart_puthex(gpu_used.idx);
+    uart_puts(" availidx=");
+    uart_puthex(gpu_avail.idx);
+    uart_puts(" availflags=");
+    uart_puthex(gpu_avail.flags);
+    uart_puts("\n");
+    {
+        unsigned int zi;
+        unsigned int *wp;
+        wp = (unsigned int *)gpu_desc;
+        for (zi = 0; zi < sizeof(gpu_desc) / 4u; zi++) {
+            wp[zi] = 0;
+        }
+        wp = (unsigned int *)&gpu_avail;
+        for (zi = 0; zi < sizeof(gpu_avail) / 4u; zi++) {
+            wp[zi] = 0;
+        }
+        wp = (unsigned int *)&gpu_used;
+        for (zi = 0; zi < sizeof(gpu_used) / 4u; zi++) {
+            wp[zi] = 0;
+        }
+    }
 
     uart_puts("GPU: scanning PCI\n");
     for (devfn = 0; devfn < 0x100u && !found; devfn++) {
@@ -502,15 +535,38 @@ static void gpu_smoke_test(void)
         uart_puts("\n");
         return;
     }
-    /* Queue addresses are 64-bit fields: use single 8-byte stores
-     * (two 32-bit halves are not reliably combined by the device). */
+    /* Queue addresses are 64-bit fields. Try single 8-byte stores,
+     * read back, then rewrite as two 32-bit halves (covers devices
+     * that only combine sub-8-byte accesses). */
     *(volatile unsigned long long *)(ccfg + 0x20) =
         (unsigned long long)(unsigned int)gpu_desc;
     *(volatile unsigned long long *)(ccfg + 0x28) =
         (unsigned long long)(unsigned int)&gpu_avail;
     *(volatile unsigned long long *)(ccfg + 0x30) =
         (unsigned long long)(unsigned int)&gpu_used;
+    uart_puts("GPU: qdesc ");
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x20));
+    uart_putc('/');
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x24));
+    uart_puts(" qavail ");
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x28));
+    uart_putc('/');
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x2C));
+    uart_puts(" qused ");
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x30));
+    uart_putc('/');
+    uart_puthex(*(volatile unsigned int *)(ccfg + 0x34));
+    uart_puts("\n");
+    CC32(0x20) = (unsigned int)gpu_desc;
+    CC32(0x24) = 0;
+    CC32(0x28) = (unsigned int)&gpu_avail;
+    CC32(0x2C) = 0;
+    CC32(0x30) = (unsigned int)&gpu_used;
+    CC32(0x34) = 0;
     CC16(0x1C) = 1; /* queue_enable */
+    uart_puts("GPU: qenable=");
+    uart_puthex(CC16(0x1C));
+    uart_puts("\n");
     gpu_notify_base = (volatile unsigned char *)notify.bar_base +
                       notify.offset;
     gpu_notify_off = CC16(0x1E);
