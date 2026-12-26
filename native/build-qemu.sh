@@ -407,11 +407,18 @@ fi
 printf '%s\n' "$QEMU_LINK_LINE" | tr ' ' '\n' | grep -E '\.a$' | sort -u > "$BUILD_DIR/qemu-archives.txt"
 echo "==> Staging $(wc -l < "$BUILD_DIR/qemu-archives.txt") QEMU archives from the qemu-system-arm link line"
 while IFS= read -r rel; do
-  if [ ! -f "$BUILD_DIR/qemu-out-$ABI/$rel" ]; then
-    echo "error: linked archive missing from build tree: $rel" >&2
-    exit 1
-  fi
-  stage_archive "$BUILD_DIR/qemu-out-$ABI/$rel" lib
+  case "$rel" in
+    /*)
+      # Absolute path: an external sysroot archive resolved by meson
+      # (NDK libz.a, staged glib/pixman/...). Stage as sysroot.
+      stage_archive "$rel" lib-sysroot ;;
+    *)
+      if [ ! -f "$BUILD_DIR/qemu-out-$ABI/$rel" ]; then
+        echo "error: linked archive missing from build tree: $rel" >&2
+        exit 1
+      fi
+      stage_archive "$BUILD_DIR/qemu-out-$ABI/$rel" lib ;;
+  esac
 done < "$BUILD_DIR/qemu-archives.txt"
 find "$STAGE/lib" -name '*.a' -print0 2>/dev/null | while IFS= read -r -d '' f; do stage_archive "$f" lib-sysroot; done
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
