@@ -180,12 +180,25 @@ jobs:
         run: |
           set +e
           mkdir -p smoke-work
+          ( for i in $(seq 1 40); do
+              sleep 2
+              PID=$(pgrep -x adapter_smoke | head -1)
+              [ -n "$PID" ] || continue
+              for t in /proc/$PID/task/*; do
+                TID=$(basename "$t")
+                ST=$(awk '{n=index($0,") "); s=substr($0,n+2); split(s,a," "); printf "%s/%s", a[1], a[12]}' "$t/stat" 2>/dev/null)
+                SY=$(cut -d' ' -f1 "$t/syscall" 2>/dev/null)
+                echo "POLL t=$((i*2))s tid=$TID state=$ST sys=$SY"
+              done
+            done >> /tmp/poll.log 2>/dev/null ) &
+          POLLPID=$!
           timeout 180 strace -f -o /tmp/strace.log -e trace=futex,clone,clone3,mmap,openat,read,poll,ppoll \
             ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
             > /tmp/adapter-smoke.log 2>&1 &
           SPID=$!
           wait $SPID
           CODE=$?
+          kill $POLLPID 2>/dev/null || true
           if [ $CODE -ne 0 ]; then
             grep '^STACKOFF' /tmp/adapter-smoke.log > /tmp/stackoffs.txt 2>/dev/null || true
             : > /tmp/addr2line.txt
@@ -204,7 +217,7 @@ jobs:
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || TOP: $(grep -oE '\([_a-zA-Z][_a-zA-Z0-9]*\+' /tmp/diag.log | sort | uniq -c | sort -rn | head -9 | tr '\n' '|' | cut -c1-520) || BTRES: $(grep -A90 '== BT ask ==' /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-800) || TG: $(grep -E 'TGRC|HND|BTTARGET' /tmp/diag.log | tail -14 | tr '\n' '|' | cut -c1-420) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || BTRES: $(grep -A90 '== BT ask ==' /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-600) || TG: $(grep -E 'TGRC|HND|BTTARGET' /tmp/diag.log | tail -14 | tr '\n' '|' | cut -c1-420) || POLL: $(awk '{gsub("t=","",$2); gsub("state=","",$4); gsub("sys=","",$5); printf "%s%s/%s ", $2, $4, $5}' /tmp/poll.log 2>/dev/null | tail -c 480) || ROMn=$(grep -c romfile /tmp/adapter-smoke.log 2>/dev/null) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."
