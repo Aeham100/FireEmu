@@ -289,7 +289,22 @@ else
     -Dlibelf=disabled
   # ---------------------------------------------------------------- pixman
   PIXMAN_SRC="$BUILD_DIR/src/pixman-$PIXMAN_VERSION"
-  fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC" || { echo "error: pixman download failed" >&2; exit 1; }
+  # gitlab.freedesktop.org bot-walls plain HTTP tarball fetches now;
+  # try a shallow git clone first, then known tarball mirrors.
+  if [ ! -f "$PIXMAN_SRC/meson.build" ]; then
+    rm -rf "$PIXMAN_SRC"
+    for tag in "$PIXMAN_VERSION" "pixman-$PIXMAN_VERSION"; do
+      echo "==> Cloning pixman $tag (gitlab.freedesktop.org)"
+      git clone --depth 1 --branch "$tag" \
+        https://gitlab.freedesktop.org/pixman/pixman.git "$PIXMAN_SRC" 2>&1 | tail -2 && break || rm -rf "$PIXMAN_SRC"
+    done
+  fi
+  if [ ! -f "$PIXMAN_SRC/meson.build" ]; then
+    fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC" \
+      || fetch_tarball "https://www.freedesktop.org/software/pixman/releases/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC" \
+      || fetch_tarball "https://deb.debian.org/debian/pool/main/p/pixman/pixman_${PIXMAN_VERSION}.orig.tar.gz" "$PIXMAN_SRC" \
+      || { echo "error: pixman download failed (clone + 3 tarball mirrors)" >&2; exit 1; }
+  fi
   run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
     -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=false \
     -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
