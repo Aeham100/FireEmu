@@ -418,12 +418,17 @@ done
 # archives (the 38KB link line has ~900 .o operands and almost no .a).
 # Pack each <lib>.a.p object directory into <lib>.a for CMake.
 mkdir -p "$BUILD_DIR/lib"
-find "$BUILD_DIR/qemu-out-$ABI" -type d -name '*.a.p' | while IFS= read -r d; do
+find "$BUILD_DIR/qemu-out-$ABI" -type d \( -name '*.a.p' -o -name '*.fa.p' \) | while IFS= read -r d; do
   case "$d" in
-    */tests/*) echo "LINKDIAG skip test objects: $d"; continue ;;
+    */tests/*|*testfloat*) echo "LINKDIAG skip test objects: $d"; continue ;;
   esac
-  name="$(basename "$d" .p)"
+  base="$(basename "$d" .p)"
+  case "$base" in
+    *.fa) name="${base%.fa}.a" ;;
+    *)    name="$base" ;;
+  esac
   dest="$(realpath -m "$BUILD_DIR/lib/$name")"
+  if [ -e "$dest" ]; then echo "LINKDIAG staging collision (overwrite): $dest <- $d"; fi
   rel="${d#$BUILD_DIR/qemu-out-$ABI/}"
   ( cd "$BUILD_DIR/qemu-out-$ABI" && find "$rel" -name '*.o' -print0 | xargs -0 "$AR" rcs "$dest" ) \
     || { echo "error: failed to pack objects from $d" >&2; exit 1; }
