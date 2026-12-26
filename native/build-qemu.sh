@@ -404,7 +404,19 @@ if [ -z "$QEMU_LINK_LINE" ]; then
   echo "error: qemu-system-arm link command not found via ninja -t commands" >&2
   exit 1
 fi
-printf '%s\n' "$QEMU_LINK_LINE" | tr ' ' '\n' | grep -E '\.a$' | sort -u > "$BUILD_DIR/qemu-archives.txt"
+# Meson puts most link operands in a response file (@qemu-system-arm.rsp)
+# in the build root; the visible command line only carries a few.
+ARCHIVE_TOKENS="$QEMU_LINK_LINE"
+RSP_TOKEN="$(printf '%s\n' "$QEMU_LINK_LINE" | tr ' ' '\n' | grep -E '^@.*\.rsp$' | head -1 || true)"
+if [ -n "$RSP_TOKEN" ]; then
+  RSP_FILE="$BUILD_DIR/qemu-out-$ABI/${RSP_TOKEN#@}"
+  if [ ! -f "$RSP_FILE" ]; then
+    echo "error: link response file missing: $RSP_FILE" >&2
+    exit 1
+  fi
+  ARCHIVE_TOKENS="$(cat "$RSP_FILE") $QEMU_LINK_LINE"
+fi
+printf '%s\n' "$ARCHIVE_TOKENS" | tr -d '"' | tr ' \t' '\n' | grep -E '\.a$' | sort -u > "$BUILD_DIR/qemu-archives.txt"
 echo "==> Staging $(wc -l < "$BUILD_DIR/qemu-archives.txt") QEMU archives from the qemu-system-arm link line"
 while IFS= read -r rel; do
   case "$rel" in
