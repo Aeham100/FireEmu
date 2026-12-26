@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.fireemu.core.device.DeviceProfile
 import com.fireemu.core.emu.EmulatorConfig
 import com.fireemu.core.emu.EmulatorController
+import com.fireemu.core.emu.MachineResolver
 import com.fireemu.core.emu.EmulatorState
 import com.fireemu.core.emu.NativeCoreBridge
 import com.fireemu.core.emu.UnavailableBackend
@@ -586,11 +587,16 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
 
     private fun buildConfigFiles(files: List<File>, codenameHint: String?): EmulatorConfig {
         val profile = selectedDevice
-        val machine = if (codenameHint.isNullOrBlank() || codenameHint == "emulator") {
+        val requestedMachine = if (codenameHint.isNullOrBlank() || codenameHint == "emulator") {
             "goldfish"
         } else {
             codenameHint
         }
+        // The codename is a hint, not a machine the core implements:
+        // resolve it against what the backend actually advertises
+        // (the linked QEMU adapter today implements only "virt").
+        // The compatibility verdict stays the gate for retail images.
+        val machine = MachineResolver.resolve(requestedMachine, _backendCaps.value.supportedMachines)
         return EmulatorConfig(
             profile = profile,
             firmwareFiles = files,

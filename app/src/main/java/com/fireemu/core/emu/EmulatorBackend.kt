@@ -13,8 +13,13 @@ data class EmulatorConfig(
     val sdcardDir: File,
     /** Directory holding the guest userdata partition image/state. */
     val userdataDir: File,
-    /** QEMU-style machine model to request, e.g. "goldfish", "ranchu", "virt". */
-    val machine: String = "goldfish",
+    /**
+     * QEMU-style machine model to request. Defaults to "virt", the
+     * generic ARM machine the linked core implements; callers should
+     * resolve codename hints through [MachineResolver] against the
+     * backend's advertised machines before constructing this.
+     */
+    val machine: String = "virt",
     /**
      * Directory containing QEMU data files (option ROMs). The linked core
      * is built without a system datadir, so the app extracts the bundled

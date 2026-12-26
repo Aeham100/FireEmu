@@ -203,6 +203,16 @@ object CompatibilityChecker {
                     "FW-EMULATOR-BUILD", CheckSeverity.INFO,
                     "This looks like a Mozilla emulator build (goldfish/ranchu/generic). These are the images a generic system-emulation backend is designed to boot."
                 )
+                val emulatorMachines = setOf("goldfish", "ranchu")
+                if (backend.coreLinked && backend.supportedMachines.none { it.lowercase() in emulatorMachines }) {
+                    items += CheckItem(
+                        "FW-EMULATOR-MACHINE-MISMATCH", CheckSeverity.WARNING,
+                        "Emulator builds target goldfish/ranchu hardware, but the linked core advertises only " +
+                            "${backend.supportedMachines.joinToString().ifBlank { "no machine models" }}. " +
+                            "A kernel built for goldfish/ranchu will very likely not boot on a different machine; " +
+                            "treat any boot attempt as untested."
+                    )
+                }
             }
             detectedCodenames.isNotEmpty() -> {
                 items += CheckItem(

@@ -73,4 +73,33 @@ class CompatibilityCheckerTest {
         )
         assertTrue(verdict.overall != CompatibilityOverall.BOOT_VERIFIED)
     }
+
+    @Test
+    fun emulatorBuildWarnsWhenCoreHasNoGoldfishOrRanchu() {
+        // The real linked adapter advertises only "virt": an emulator
+        // (goldfish) build must be flagged, not silently passed.
+        val virtOnly = BackendCapabilities(
+            libraryLoaded = true, coreLinked = true,
+            coreVersion = "fireemu-core 0.0.0.1 (QEMU 9.0.2)",
+            supportedMachines = listOf("virt")
+        )
+        val zip = zipBytes(
+            listOf(
+                "boot.img" to bootImageBytes(1, legacy = false),
+                "system.img" to ByteArray(2048) { 3 },
+                "userdata.img" to ByteArray(512) { 4 },
+                "system/build.prop" to
+                    "ro.build.version.base_os=FirefoxOS_2.2\nandroidboot.hardware=goldfish\n".toByteArray()
+            )
+        )
+        val pkg = FirmwareAnalyzer.analyze(tempBytesFile("b2g-2.2-emulator.zip", zip))
+        val profile = DeviceProfile.emulatorSmall().copy(ramMb = 512)
+        val verdict = CompatibilityChecker.check(listOf(pkg), profile, virtOnly)
+        assertTrue(
+            verdict.items.any {
+                it.code == "FW-EMULATOR-MACHINE-MISMATCH" && it.severity == CheckSeverity.WARNING
+            }
+        )
+        assertEquals(CompatibilityOverall.NEEDS_ATTENTION, verdict.overall)
+    }
 }
