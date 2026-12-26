@@ -1,0 +1,132 @@
+name: Android QEMU cross-build
+
+# Cross-compiles the QEMU-based core for arm64-v8a with the NDK
+# (native/build-qemu.sh: libffi/glib/pixman/QEMU from source) and proves
+# libfireemu_core.so links against the staged archives with the
+# whole-archive recipe from app/src/main/cpp/CMakeLists.txt.
+#
+# This does NOT build the full APK (android.yml covers the stub build);
+# once this workflow is green, the linked APK build is:
+#   ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=<dir>
+
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths:
+      - "native/**"
+      - "app/src/main/cpp/**"
+      - ".github/workflows/android-qemu.yml"
+  workflow_dispatch:
+
+jobs:
+  cross-build:
+    name: Cross-build QEMU core (arm64-v8a) + link libfireemu_core.so
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build tools (pinned meson, ninja, pkg-config)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build pkg-config curl
+          python3 -m pip install --break-system-packages "meson==1.4.1" \
+            || python3 -m pip install --user "meson==1.4.1"
+          meson --version; ninja --version; pkg-config --version
+
+      - name: Install SDK packages (NDK + CMake)
+        run: |
+          set +e
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip || {
+            echo "::error::cmdline-tools download failed"; exit 1; }
+          unzip -qo /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools" || {
+            echo "::error::cmdline-tools unzip failed"; exit 1; }
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1
+          install_pkg() {
+            echo "Installing: $*"
+            "$SDKM" --sdk_root="$SDK_ROOT" "$@" > /tmp/sdk-install.log 2>&1
+            CODE=$?
+            if [ $CODE -ne 0 ]; then
+              echo "::error::sdkmanager $* failed (exit $CODE): $(tr '\r' '\n' < /tmp/sdk-install.log | grep -v '^$' | tail -6 | tr '\n' ' ' | cut -c1-500)"
+              exit 1
+            fi
+          }
+          install_pkg "ndk;27.1.12297006"
+          install_pkg "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_DIR=$SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
+          "$SDKM" --sdk_root="$SDK_ROOT" --list_installed | head -20
+
+      - name: Cross-build QEMU core for arm64-v8a
+        id: crossbuild
+        run: |
+          set +e
+          export QEMU_ANDROID_BUILD="$RUNNER_TEMP/qemu-android"
+          echo "QEMU_ANDROID_BUILD=$QEMU_ANDROID_BUILD" >> "$GITHUB_ENV"
+          bash native/build-qemu.sh "$NDK_DIR" "$QEMU_ANDROID_BUILD" arm64-v8a \
+            > /tmp/build-qemu.log 2>&1
+          CODE=$?
+          tail -30 /tmp/build-qemu.log
+          if [ $CODE -ne 0 ]; then
+            echo "::error::build-qemu.sh failed (exit $CODE): $(grep -E 'error:|Error|FAILED' /tmp/build-qemu.log | tail -8 | tr '\n' '|' | cut -c1-1400)"
+            exit $CODE
+          fi
+          ls "$QEMU_ANDROID_BUILD/lib" | head -40
+          echo "Cross-build staged $(find "$QEMU_ANDROID_BUILD/lib" -name '*.a' | wc -l) archives."
+
+      - name: Summarise cross-build logs
+        if: failure() && steps.crossbuild.conclusion == 'failure'
+        run: |
+          echo "::error::--- cross-build log tail ---"
+          tail -c 1500 /tmp/build-qemu.log 2>/dev/null | tr '\n' '|' | cut -c1-1500 | sed 's/^/::error::/'
+          for f in "$QEMU_ANDROID_BUILD"/*.log "$QEMU_ANDROID_BUILD"/qemu-out-arm64-v8a/configure.log "$QEMU_ANDROID_BUILD"/glib-out-arm64-v8a/meson-logs/meson-log.txt; do
+            [ -f "$f" ] || continue
+            echo "::error::--- $f (last error lines) ---"
+            grep -iE 'error|failed|not found|unknown' "$f" 2>/dev/null | tail -6 | cut -c1-300 | tr '\n' '|' | cut -c1-1200 | sed 's/^/::error::/'
+          done
+
+      - name: Link-check libfireemu_core.so (standalone CMake, NDK toolchain)
+        if: success()
+        run: |
+          set +e
+          CB="$RUNNER_TEMP/core-build"
+          cmake -S app/src/main/cpp -B "$CB" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+            -DFIREEMU_WITH_QEMU=ON -DQEMU_BUILD_DIR="$QEMU_ANDROID_BUILD" \
+            > /tmp/core-cmake.log 2>&1
+          CODE1=$?
+          cmake --build "$CB" -j"$(nproc)" --verbose > /tmp/core-link.log 2>&1
+          CODE2=$?
+          tail -20 /tmp/core-link.log
+          if [ $CODE1 -ne 0 ] || [ $CODE2 -ne 0 ]; then
+            echo "::error::libfireemu_core link failed (cmake=$CODE1 build=$CODE2): $(grep -E 'error:|undefined reference|fatal' /tmp/core-link.log /tmp/core-cmake.log 2>/dev/null | head -10 | tr '\n' '|' | cut -c1-1400)"
+            exit 1
+          fi
+          SO="$CB/libfireemu_core.so"
+          file "$SO"
+          NM=$("$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D "$SO" 2>/dev/null | grep -c 'Java_com_fireemu_core_emu_NativeCore_native')
+          echo "JNI entry points exported: $NM (expected >= 17)"
+          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D "$SO" | grep 'Java_com_fireemu' | head -25
+          if [ "$NM" -lt 17 ]; then
+            echo "::error::expected at least 17 JNI entry points, found $NM"
+            exit 1
+          fi
+          echo "libfireemu_core.so linked against cross-built QEMU archives."
+
+      - name: Upload libfireemu_core.so and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libfireemu_core-arm64
+          path: |
+            ${{ runner.temp }}/core-build/libfireemu_core.so
+            /tmp/build-qemu.log
+            /tmp/core-link.log
+          if-no-files-found: ignore

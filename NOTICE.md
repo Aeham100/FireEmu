@@ -31,6 +31,15 @@ source (this repository plus the QEMU revision used) must be made
 available under the applicable terms. The default stub build does not
 link QEMU.
 
+The directory `app/src/main/assets/qemu-data/` contains QEMU pc-bios
+data files (option ROMs: `efi-*.rom`, `pxe-*.rom`, `qboot.rom`, and
+`kvmvapic.bin`) taken from the QEMU 9.0.2 source tree
+(https://www.qemu.org). These files keep their upstream licences
+(per-file terms in the QEMU tree; the EFI ROMs derive from EDK II,
+the PXE ROMs from iPXE). They are extracted to the app's private
+storage at runtime and handed to QEMU as its data directory; they are
+data files for the emulator, not firmware images for any device.
+
 Android / Jetpack dependencies
 ------------------------------
 FireEmu depends on AndroidX and Jetpack Compose libraries from Google,

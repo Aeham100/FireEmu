@@ -21,6 +21,12 @@
 #include <string>
 
 #ifdef FIREEMU_WITH_QEMU
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
 #include "fireemu_qemu.h"
 #endif
 
@@ -37,6 +43,74 @@ std::string VersionString() {
 jstring ToJavaString(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
 }
+
+#ifdef FIREEMU_WITH_QEMU
+
+// Latest guest frame, kept as tightly packed rows so Kotlin can hand the
+// bytes straight to a Bitmap. The adapter invokes the callback with the
+// big QEMU lock held, so this copies pixels and returns: no JNI calls, no
+// allocation-heavy work beyond the (amortised) vector resize.
+struct FrameStore {
+    std::mutex mutex;
+    std::vector<uint8_t> pixels;
+    int width = 0;
+    int height = 0;
+    int bytesPerPixel = 0;
+    uint64_t sequence = 0;
+};
+
+FrameStore& GetFrameStore() {
+    static FrameStore store;
+    return store;
+}
+
+void OnGuestFrame(void* /*ctx*/, const uint8_t* pixels, int width, int height,
+                  int stride, int bpp) {
+    const int bytesPerPixel = (bpp + 7) / 8;
+    if (pixels == nullptr || width <= 0 || height <= 0 || bytesPerPixel <= 0) {
+        return;
+    }
+    if (stride < width * bytesPerPixel) {
+        return;  // malformed frame geometry; ignore rather than copy garbage
+    }
+    FrameStore& store = GetFrameStore();
+    std::lock_guard<std::mutex> lock(store.mutex);
+    const size_t rowBytes = static_cast<size_t>(width) * bytesPerPixel;
+    store.pixels.resize(rowBytes * static_cast<size_t>(height));
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(store.pixels.data() + static_cast<size_t>(y) * rowBytes,
+                    pixels + static_cast<size_t>(y) * stride, rowBytes);
+    }
+    store.width = width;
+    store.height = height;
+    store.bytesPerPixel = bytesPerPixel;
+    ++store.sequence;
+}
+
+std::once_flag g_frame_registration;
+
+void EnsureFrameCallbackRegistered() {
+    std::call_once(g_frame_registration, [] {
+        fireemu_qemu_set_frame_callback(&OnGuestFrame, nullptr);
+    });
+}
+
+bool CopyLatestFrame(std::vector<uint8_t>* pixels, int* width, int* height,
+                     int* bytesPerPixel, uint64_t* sequence) {
+    FrameStore& store = GetFrameStore();
+    std::lock_guard<std::mutex> lock(store.mutex);
+    if (store.pixels.empty() || store.width <= 0 || store.height <= 0) {
+        return false;
+    }
+    *pixels = store.pixels;
+    *width = store.width;
+    *height = store.height;
+    *bytesPerPixel = store.bytesPerPixel;
+    *sequence = store.sequence;
+    return true;
+}
+
+#endif  // FIREEMU_WITH_QEMU
 
 }  // namespace
 
@@ -104,6 +178,7 @@ Java_com_fireemu_core_emu_NativeCore_nativeStart(
         if (chars) env->ReleaseStringUTFChars(value, chars);
         return result;
     };
+    EnsureFrameCallbackRegistered();
     std::string log = fireemu_qemu_start(
         firmwareCsv.c_str(),
         toStdString(sdcardPath).c_str(),
@@ -198,6 +273,109 @@ Java_com_fireemu_core_emu_NativeCore_nativeGetFps(JNIEnv* /*env*/, jobject /*thi
 #else
     return -1.0;  // Unknown: no real frames are being produced.
 #endif
+}
+
+/*
+ * QEMU data directory (firmware/option-ROM files such as efi-virtio.rom).
+ * The adapter reads FIREEMU_QEMU_DATA_DIR when a guest starts and passes
+ * it to QEMU as -L. Without it, device realise can call exit(1) inside
+ * QEMU when a ROM file is missing — on Android that would kill the
+ * hosting app process, so the app extracts the bundled ROMs to its
+ * private files directory and calls this before starting a guest.
+ */
+JNIEXPORT void JNICALL
+Java_com_fireemu_core_emu_NativeCore_nativeSetQemuDataDir(JNIEnv* env, jobject /*thiz*/,
+                                                          jstring path) {
+#ifdef FIREEMU_WITH_QEMU
+    const char* chars = env->GetStringUTFChars(path, nullptr);
+    if (chars != nullptr) {
+        setenv("FIREEMU_QEMU_DATA_DIR", chars, 1);
+        env->ReleaseStringUTFChars(path, chars);
+    }
+#else
+    (void)env;
+    (void)path;
+#endif
+}
+
+/* Pointer input in QEMU absolute coordinates (0..0x7FFF per axis). */
+JNIEXPORT jboolean JNICALL
+Java_com_fireemu_core_emu_NativeCore_nativeSendPointer(JNIEnv* /*env*/, jobject /*thiz*/,
+                                                       jint xAbs, jint yAbs, jboolean down) {
+#ifdef FIREEMU_WITH_QEMU
+    return fireemu_qemu_send_pointer(xAbs, yAbs, down == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+#else
+    (void)xAbs; (void)yAbs; (void)down;
+    return JNI_FALSE;
+#endif
+}
+
+/* Keyboard input; qKeyCode is a QEMU QKeyCode enum value. */
+JNIEXPORT jboolean JNICALL
+Java_com_fireemu_core_emu_NativeCore_nativeSendKey(JNIEnv* /*env*/, jobject /*thiz*/,
+                                                   jint qKeyCode, jboolean down) {
+#ifdef FIREEMU_WITH_QEMU
+    return fireemu_qemu_send_key(qKeyCode, down == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+#else
+    (void)qKeyCode; (void)down;
+    return JNI_FALSE;
+#endif
+}
+
+/*
+ * Latest guest frame as tightly packed pixel rows (row stride =
+ * width * bytesPerPixel). Empty array when no frame has arrived yet.
+ * Still images returned here are real guest pixels; nothing is drawn
+ * by FireEmu itself.
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_com_fireemu_core_emu_NativeCore_nativeCopyFramePixels(JNIEnv* env, jobject /*thiz*/) {
+#ifdef FIREEMU_WITH_QEMU
+    std::vector<uint8_t> pixels;
+    int width = 0, height = 0, bytesPerPixel = 0;
+    uint64_t sequence = 0;
+    if (!CopyLatestFrame(&pixels, &width, &height, &bytesPerPixel, &sequence)) {
+        return env->NewByteArray(0);
+    }
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(pixels.size()));
+    if (result != nullptr && !pixels.empty()) {
+        env->SetByteArrayRegion(
+            result, 0, static_cast<jsize>(pixels.size()),
+            reinterpret_cast<const jbyte*>(pixels.data()));
+    }
+    return result;
+#else
+    (void)env;
+    return env->NewByteArray(0);
+#endif
+}
+
+/*
+ * Frame geometry of the pixels returned by nativeCopyFramePixels:
+ * [width, height, bytesPerPixel, sequenceLo32, sequenceHi32].
+ * All zeros when no frame has arrived yet. The sequence counter lets
+ * callers detect unchanged frames and skip redundant Bitmap copies.
+ */
+JNIEXPORT jintArray JNICALL
+Java_com_fireemu_core_emu_NativeCore_nativeFrameInfo(JNIEnv* env, jobject /*thiz*/) {
+    jint info[5] = {0, 0, 0, 0, 0};
+#ifdef FIREEMU_WITH_QEMU
+    std::vector<uint8_t> pixels;
+    int width = 0, height = 0, bytesPerPixel = 0;
+    uint64_t sequence = 0;
+    if (CopyLatestFrame(&pixels, &width, &height, &bytesPerPixel, &sequence)) {
+        info[0] = width;
+        info[1] = height;
+        info[2] = bytesPerPixel;
+        info[3] = static_cast<jint>(sequence & 0xFFFFFFFFu);
+        info[4] = static_cast<jint>((sequence >> 32) & 0xFFFFFFFFu);
+    }
+#endif
+    jintArray result = env->NewIntArray(5);
+    if (result != nullptr) {
+        env->SetIntArrayRegion(result, 0, 5, info);
+    }
+    return result;
 }
 
 }  // extern "C"

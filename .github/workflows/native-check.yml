@@ -118,3 +118,34 @@ jobs:
             exit $CODE
           fi
           echo "qemu_adapter.c compiles cleanly against QEMU 9.0.2 headers."
+
+      - name: Syntax-check the JNI bridge (stub + linked modes)
+        run: |
+          set +e
+          JDK_INC=""
+          for d in /usr/lib/jvm/*/include; do
+            if [ -f "$d/jni.h" ]; then JDK_INC="$d"; break; fi
+          done
+          if [ -z "$JDK_INC" ]; then
+            echo "::error::jni.h not found under /usr/lib/jvm; cannot syntax-check fireemu_core.cpp"
+            ls /usr/lib/jvm 2>/dev/null | head -5
+            exit 1
+          fi
+          echo "Using JNI headers from $JDK_INC"
+          g++ -fsyntax-only -std=c++17 -DFIREEMU_WITH_QEMU \
+            -Iapp/src/main/cpp -I"$JDK_INC" -I"$JDK_INC/linux" \
+            app/src/main/cpp/fireemu_core.cpp > /tmp/bridge-syntax.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            echo "::error::JNI bridge syntax errors (linked mode): $(grep -E 'error:|fatal error' /tmp/bridge-syntax.log | head -8 | tr '\n' '|' | cut -c1-1200)"
+            exit $CODE
+          fi
+          g++ -fsyntax-only -std=c++17 \
+            -Iapp/src/main/cpp -I"$JDK_INC" -I"$JDK_INC/linux" \
+            app/src/main/cpp/fireemu_core.cpp > /tmp/bridge-stub.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            echo "::error::JNI bridge syntax errors (stub mode): $(grep -E 'error:|fatal error' /tmp/bridge-stub.log | head -8 | tr '\n' '|' | cut -c1-1200)"
+            exit $CODE
+          fi
+          echo "fireemu_core.cpp compiles cleanly in both stub and linked modes."

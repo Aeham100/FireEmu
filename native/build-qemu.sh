@@ -1,70 +1,237 @@
 #!/usr/bin/env bash
 # FireEmu — build the QEMU-based native emulation core for Android.
 #
-# This script cross-compiles QEMU (arm-softmmu, TCG) for Android ABIs using
-# the NDK. The adapter (native/qemu_adapter.c) embeds QEMU in-process
+# This script cross-compiles, for one Android ABI:
+#   1. libffi   (only if the NDK sysroot does not ship it)
+#   2. glib     (meson; static)
+#   3. pixman   (meson; static)
+#   4. QEMU     (arm-softmmu, TCG; static archives)
+# and stages the archives + headers into <build-dir>/{lib,include} where
+# app/src/main/cpp/CMakeLists.txt links them (see native/README.md).
+#
+# The embedding adapter (native/qemu_adapter.c) drives QEMU in-process
 # (qemu_init + qemu_main_loop on adapter threads) — no root/KVM, and no
 # subprocess binary (modern Android forbids exec-ing app-dir binaries).
 #
-# It is intentionally explicit and fail-fast: every missing prerequisite
-# stops the build with a message instead of producing a half-linked core.
+# QEMU data files (option ROMs such as efi-virtio.rom): the app bundles
+# the pc-bios ROMs under app/src/main/assets/qemu-data/ and extracts
+# them to private storage at runtime (QemuRuntimeFiles). When QEMU is
+# built without an install prefix it cannot find ROMs by itself, and a
+# missing ROM makes device realise exit(1) in-process — the bundled
+# assets exist precisely to prevent that.
 #
 # Usage:
 #   native/build-qemu.sh <ndk-dir> <build-dir> [abi]
 #     abi: arm64-v8a (default) | x86_64 | armeabi-v7a
 #
+# Fast path: set FIREEMU_GLIB_PREFIX=<prefix> to use prebuilt cross
+# glib/pixman (with lib/pkgconfig/*.pc) instead of building them.
+#
 # After a successful run, build FireEmu with the core linked:
 #   ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=<build-dir>
 #
 # Status: EXPERIMENTAL. The adapter currently wires QEMU's generic
-# "virt" machine. Mozilla goldfish/ranchu emulator builds and retail
-# Firefox OS devices (Flame, Nexus 4, ...) need machine models that
-# upstream QEMU does not ship; those stay blocked (see native/README.md).
+# "virt" machine. Retail Firefox OS devices (Flame, Nexus 4, ...) need
+# machine models that upstream QEMU does not ship; those stay blocked
+# (see native/README.md).
 set -euo pipefail
 
 NDK_DIR="${1:?usage: build-qemu.sh <ndk-dir> <build-dir> [abi]}"
 BUILD_DIR="${2:?usage: build-qemu.sh <ndk-dir> <build-dir> [abi]}"
 ABI="${3:-arm64-v8a}"
 QEMU_VERSION="${QEMU_VERSION:-9.0.2}"
+GLIB_VERSION="${GLIB_VERSION:-2.80.5}"
+PIXMAN_VERSION="${PIXMAN_VERSION:-0.43.2}"
+LIBFFI_VERSION="${LIBFFI_VERSION:-3.4.6}"
 WORK_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 case "$ABI" in
-  arm64-v8a)   TRIPLE="aarch64-linux-android"; API=26 ;;
-  x86_64)      TRIPLE="x86_64-linux-android"; API=26 ;;
-  armeabi-v7a) TRIPLE="armv7a-linux-androideabi"; API=26 ;;
+  arm64-v8a)   TRIPLE="aarch64-linux-android";    API=26; MESON_CPU_FAMILY="aarch64"; MESON_CPU="aarch64" ;;
+  x86_64)      TRIPLE="x86_64-linux-android";     API=26; MESON_CPU_FAMILY="x86_64";  MESON_CPU="x86_64" ;;
+  armeabi-v7a) TRIPLE="armv7a-linux-androideabi"; API=26; MESON_CPU_FAMILY="arm";     MESON_CPU="armv7a" ;;
   *) echo "error: unsupported ABI '$ABI'" >&2; exit 1 ;;
 esac
 
 TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
 CC="$TOOLCHAIN/bin/${TRIPLE}${API}-clang"
 CXX="$TOOLCHAIN/bin/${TRIPLE}${API}-clang++"
+AR="$TOOLCHAIN/bin/llvm-ar"
+STRIP="$TOOLCHAIN/bin/llvm-strip"
+SYSROOT_NDK="$TOOLCHAIN/sysroot"
 if [ ! -x "$CC" ]; then
   echo "error: NDK clang not found at $CC" >&2
   echo "Install the NDK (ndkVersion in app/build.gradle.kts) or pass the right <ndk-dir>." >&2
   exit 1
 fi
 
-for tool in git meson ninja pkg-config python3; do
+for tool in git meson ninja pkg-config python3 curl tar; do
   command -v "$tool" >/dev/null 2>&1 || { echo "error: required tool '$tool' not found" >&2; exit 1; }
 done
 
 mkdir -p "$BUILD_DIR"
+STAGE="$BUILD_DIR/sysroot-$ABI"          # staged glib/pixman/libffi prefix
+PKGDIR="$STAGE/lib/pkgconfig"
+mkdir -p "$STAGE/lib" "$STAGE/include" "$PKGDIR" "$BUILD_DIR/lib" "$BUILD_DIR/include"
+
+# Cross pkg-config must ONLY see our staged .pc files (+ the ones we
+# write for NDK-provided zlib/libffi below), never the host's.
+export PKG_CONFIG_LIBDIR="$PKGDIR"
+export PKG_CONFIG_PATH=""
+
+fetch_tarball() {
+  # fetch_tarball <url> <destdir>
+  local url="$1" dest="$2"
+  if [ ! -d "$dest" ]; then
+    echo "==> Downloading $url"
+    local tmp
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/pkg.tarball" "$url" || { echo "error: download failed: $url" >&2; exit 1; }
+    tar -xf "$tmp/pkg.tarball" -C "$tmp"
+    # tarball top-level dir may be nested once (gitlab archives)
+    local top
+    top="$(find "$tmp" -mindepth 1 -maxdepth 2 -name meson.build -printf '%h\n' | head -1)"
+    [ -n "$top" ] || top="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
+    mkdir -p "$dest"
+    cp -r "$top"/. "$dest"/
+    rm -rf "$tmp"
+  fi
+}
+
+# ---------------------------------------------------------------- zlib.pc
+# The NDK ships zlib for the target but no .pc file; write one so meson
+# and QEMU's pkg-config probes find it deterministically.
+cat > "$PKGDIR/zlib.pc" <<EOF
+prefix=$SYSROOT_NDK/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib/$TRIPLE
+includedir=\${prefix}/include
+
+Name: zlib
+Description: zlib compression library (NDK sysroot)
+Version: 1.3
+Libs: -L\${libdir} -lz
+Cflags: -I\${includedir}
+EOF
+
+# ------------------------------------------------------------ libffi check
+have_libffi() {
+  [ -f "$SYSROOT_NDK/usr/lib/$TRIPLE/libffi.a" ] || [ -f "$SYSROOT_NDK/usr/lib/$TRIPLE/libffi.so" ]
+}
+if have_libffi && [ -f "$SYSROOT_NDK/usr/include/ffi.h" ]; then
+  cat > "$PKGDIR/libffi.pc" <<EOF
+prefix=$SYSROOT_NDK/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib/$TRIPLE
+includedir=\${prefix}/include
+
+Name: libffi
+Description: Foreign Function Interface (NDK sysroot)
+Version: 3.4
+Libs: -L\${libdir} -lffi
+Cflags: -I\${includedir}
+EOF
+  echo "==> Using libffi from the NDK sysroot"
+else
+  echo "==> Building libffi $LIBFFI_VERSION for $ABI (NDK sysroot has none)"
+  LIBFFI_SRC="$BUILD_DIR/src/libffi-$LIBFFI_VERSION"
+  fetch_tarball "https://sourceware.org/pub/libffi/libffi-$LIBFFI_VERSION.tar.gz" "$LIBFFI_SRC"
+  mkdir -p "$BUILD_DIR/libffi-out-$ABI" && pushd "$BUILD_DIR/libffi-out-$ABI" >/dev/null
+  "$LIBFFI_SRC/configure" \
+    --host="$TRIPLE" --prefix="$STAGE" \
+    --enable-static --disable-shared --disable-docs \
+    CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
+    CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: libffi configure failed; see configure.log" >&2; exit 1; }
+  make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -5
+  make install 2>&1 | tail -3
+  popd >/dev/null
+  # libffi installs its pc file under lib/<triple>/pkgconfig; normalise.
+  find "$STAGE" -name 'libffi.pc' -exec cp {} "$PKGDIR/libffi.pc" \; 2>/dev/null || true
+  if [ ! -f "$PKGDIR/libffi.pc" ]; then
+    cat > "$PKGDIR/libffi.pc" <<EOF
+prefix=$STAGE
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: libffi
+Description: Foreign Function Interface
+Version: $LIBFFI_VERSION
+Libs: -L\${libdir} -lffi
+Cflags: -I\${includedir}
+EOF
+  fi
+fi
+
+# ------------------------------------------------------------- meson setup
+CROSS_FILE="$BUILD_DIR/cross-$ABI.txt"
+cat > "$CROSS_FILE" <<EOF
+[binaries]
+c = '$CC'
+cpp = '$CXX'
+ar = '$AR'
+strip = '$STRIP'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'android'
+cpu_family = '$MESON_CPU_FAMILY'
+cpu = '$MESON_CPU'
+endian = 'little'
+EOF
+
+run_meson_build() {
+  # run_meson_build <name> <srcdir> <builddir> [extra meson args...]
+  local name="$1" src="$2" bld="$3"; shift 3
+  echo "==> Configuring $name for $ABI"
+  rm -rf "$bld"
+  meson setup "$bld" "$src" \
+    --cross-file "$CROSS_FILE" \
+    --prefix="$STAGE" --buildtype=release --default-library=static \
+    "$@" 2>&1 | tee "$bld.configure.log" || {
+      echo "error: $name meson setup failed; see $bld.configure.log" >&2; exit 1; }
+  echo "==> Building $name"
+  ninja -C "$bld" -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tee "$bld.build.log" | tail -5 || {
+      echo "error: $name build failed; see $bld.build.log" >&2; exit 1; }
+  ninja -C "$bld" install 2>&1 | tail -3
+}
+
+if [ -n "${FIREEMU_GLIB_PREFIX:-}" ]; then
+  echo "==> Using prebuilt glib/pixman from FIREEMU_GLIB_PREFIX=$FIREEMU_GLIB_PREFIX"
+  export PKG_CONFIG_LIBDIR="$FIREEMU_GLIB_PREFIX/lib/pkgconfig:$PKGDIR"
+else
+  # ------------------------------------------------------------------ glib
+  GLIB_SRC="$BUILD_DIR/src/glib-$GLIB_VERSION"
+  fetch_tarball "https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-$GLIB_VERSION.tar.xz" "$GLIB_SRC"
+  run_meson_build glib "$GLIB_SRC" "$BUILD_DIR/glib-out-$ABI" \
+    -Dtests=false -Dinstalled-tests=false -Ddocumentation=false \
+    -Dman-pages=disabled -Dnls=disabled -Diconv=disabled \
+    -Dlibmount=disabled -Dselinux=disabled -Dxattr=disabled \
+    -Dfam=false -Ddtrace=false -Dsystemtap=false -Dsysprof=disabled \
+    -Dbootloader=disabled
+  # ---------------------------------------------------------------- pixman
+  PIXMAN_SRC="$BUILD_DIR/src/pixman-$PIXMAN_VERSION"
+  fetch_tarball "https://gitlab.freedesktop.org/pixman/pixman/-/archive/$PIXMAN_VERSION/pixman-$PIXMAN_VERSION.tar.gz" "$PIXMAN_SRC"
+  run_meson_build pixman "$PIXMAN_SRC" "$BUILD_DIR/pixman-out-$ABI" \
+    -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Ddemos=disabled \
+    -Dopenmp=disabled -Darm-simd=disabled -Diwmmxt=disabled -Dvmx=disabled \
+    -Dmips-dspr2=disabled -Dlsx=disabled -Dlasx=disabled
+fi
+
+pkg-config --exists glib-2.0 pixman-1 || {
+  echo "error: staged glib-2.0/pixman-1 not visible via pkg-config (PKG_CONFIG_LIBDIR=$PKG_CONFIG_LIBDIR)" >&2
+  exit 1
+}
+echo "==> Staged sysroot: $(pkg-config --modversion glib-2.0 pixman-1 | tr '\n' ' ')"
+
+# -------------------------------------------------------------------- QEMU
 QEMU_SRC="$BUILD_DIR/qemu-$QEMU_VERSION"
 if [ ! -d "$QEMU_SRC" ]; then
   echo "==> Cloning QEMU $QEMU_VERSION (github.com/qemu/qemu)"
   git clone --depth 1 --branch "v$QEMU_VERSION" \
     https://github.com/qemu/qemu.git "$QEMU_SRC"
-fi
-
-# glib and pixman are not shipped by the NDK; they must be cross-compiled
-# first and their .pc files exposed via PKG_CONFIG_PATH. Building them is
-# out of scope for this script's defaults — set PKG_CONFIG_PATH (and
-# CFLAGS/LDFLAGS if needed) to a sysroot that provides them, e.g. a
-# Termux-style cross sysroot or your own glib/pixman builds.
-if ! pkg-config --exists glib-2.0 pixman-1 2>/dev/null; then
-  echo "error: glib-2.0 and pixman-1 .pc files not found for the Android target." >&2
-  echo "Cross-compile glib and pixman for $TRIPLE and point PKG_CONFIG_PATH at them, then re-run." >&2
-  exit 1
 fi
 
 echo "==> Configuring QEMU for $ABI ($TRIPLE, API $API)"
@@ -76,37 +243,45 @@ pushd "$BUILD_DIR/qemu-out-$ABI" >/dev/null
   --cc="$CC" --cxx="$CXX" \
   --disable-kvm --disable-werror --disable-docs --disable-gtk --disable-sdl \
   --disable-slirp --disable-curses --disable-vnc --disable-spice \
-  --enable-tcg --static-pie=no 2>&1 | tee configure.log || {
+  --disable-curl --disable-libiscsi --disable-smartcard \
+  --enable-tcg 2>&1 | tee configure.log || {
     echo "error: QEMU configure failed; see configure.log" >&2; exit 1; }
 
 echo "==> Building QEMU (this takes a while)"
-ninja -j"$(nproc 2>/dev/null || echo 4)"
+ninja -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tee build.log | tail -5 || {
+  echo "error: QEMU build failed; see build.log" >&2; exit 1; }
+popd >/dev/null
 
+# ------------------------------------------------------------ stage outputs
 echo "==> Staging archives and headers into $BUILD_DIR"
-mkdir -p "$BUILD_DIR/lib" "$BUILD_DIR/include"
-# All static archives from the QEMU build tree (meson layout varies by
-# version; CMake links them as a group, so order does not matter).
-find . -name '*.a' -exec cp {} "$BUILD_DIR/lib/" \;
+find "$BUILD_DIR/qemu-out-$ABI" -name '*.a' -exec cp -f {} "$BUILD_DIR/lib/" \;
+find "$STAGE/lib" -name '*.a' -exec cp -f {} "$BUILD_DIR/lib/" \; 2>/dev/null || true
 count="$(find "$BUILD_DIR/lib" -name '*.a' | wc -l)"
 if [ "$count" -eq 0 ]; then
-  echo "error: no static archives were produced by the QEMU build" >&2
+  echo "error: no static archives were produced" >&2
   exit 1
 fi
-echo "    staged $count archives"
+if [ ! -f "$BUILD_DIR/lib/libqemuutil.a" ]; then
+  echo "error: libqemuutil.a missing from staging (CMake link recipe depends on it)" >&2
+  exit 1
+fi
+echo "    staged $count archives (libqemuutil.a present)"
 # Headers: upstream include/ tree plus build-generated headers
 # (config-host.h, qapi/*.h, qemu-version.h) — the adapter compiles
 # against exactly this set.
 cp -r "$QEMU_SRC/include/." "$BUILD_DIR/include/"
-cp -f config-host.h "$BUILD_DIR/include/" 2>/dev/null || true
-cp -f qemu-version.h "$BUILD_DIR/include/" 2>/dev/null || true
-cp -f qapi/*.h "$BUILD_DIR/include/qapi/" 2>/dev/null || true
-popd >/dev/null
+cp -f "$BUILD_DIR/qemu-out-$ABI/config-host.h" "$BUILD_DIR/include/" 2>/dev/null || true
+cp -f "$BUILD_DIR/qemu-out-$ABI/qemu-version.h" "$BUILD_DIR/include/" 2>/dev/null || true
+cp -f "$BUILD_DIR/qemu-out-$ABI/qapi/"*.h "$BUILD_DIR/include/qapi/" 2>/dev/null || true
+# glib/pixman headers for completeness (adapter includes via pkg-config
+# cflags in host checks; the Android build gets them from the staged
+# prefix at configure time, but keep a copy next to QEMU's).
+cp -r "$STAGE/include/." "$BUILD_DIR/include/" 2>/dev/null || true
 
 if [ ! -f "$WORK_DIR/native/qemu_adapter.c" ]; then
   echo "error: $WORK_DIR/native/qemu_adapter.c is missing" >&2
   exit 1
 fi
 echo "==> Adapter present (native/qemu_adapter.c); contract header is the checked-in app/src/main/cpp/fireemu_qemu.h"
-
 echo "==> Done. Build FireEmu with:"
 echo "    ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=$BUILD_DIR"

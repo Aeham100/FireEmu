@@ -579,7 +579,8 @@ class FireEmuViewModel(application: Application) : AndroidViewModel(application)
             firmwareFiles = files,
             sdcardDir = deviceSdcardDir(profile.id),
             userdataDir = deviceUserdataDir(profile.id),
-            machine = machine
+            machine = machine,
+            qemuDataDir = QemuRuntimeFiles.ensureDataDir(appContext)
         )
     }
 

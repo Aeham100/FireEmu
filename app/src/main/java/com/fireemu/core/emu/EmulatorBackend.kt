@@ -14,8 +14,47 @@ data class EmulatorConfig(
     /** Directory holding the guest userdata partition image/state. */
     val userdataDir: File,
     /** QEMU-style machine model to request, e.g. "goldfish", "ranchu", "virt". */
-    val machine: String = "goldfish"
+    val machine: String = "goldfish",
+    /**
+     * Directory containing QEMU data files (option ROMs). The linked core
+     * is built without a system datadir, so the app extracts the bundled
+     * ROMs here before starting; null keeps whatever the core defaults to.
+     */
+    val qemuDataDir: File? = null
 )
+
+/**
+ * One real frame of guest pixels, tightly packed rows
+ * (row length = [width] × [bytesPerPixel]). [sequence] increments with
+ * every new frame so callers can skip unchanged frames.
+ */
+class GuestFrame(
+    val width: Int,
+    val height: Int,
+    val bytesPerPixel: Int,
+    val sequence: Long,
+    val pixels: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GuestFrame) return false
+        return width == other.width && height == other.height &&
+            bytesPerPixel == other.bytesPerPixel && sequence == other.sequence &&
+            pixels.contentEquals(other.pixels)
+    }
+
+    override fun hashCode(): Int {
+        var result = width
+        result = 31 * result + height
+        result = 31 * result + bytesPerPixel
+        result = 31 * result + sequence.hashCode()
+        result = 31 * result + pixels.contentHashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "GuestFrame(${width}x$height, bpp=$bytesPerPixel, seq=$sequence, ${pixels.size} bytes)"
+}
 
 data class BackendResult(
     val ok: Boolean,
@@ -62,6 +101,22 @@ interface EmulatorBackend {
 
     /** Frames per second reported by the backend; null until it measures real frames. */
     val currentFps: Double?
+
+    /**
+     * Latest guest frame, or null when the backend has produced none
+     * (guest not running, or this backend cannot surface pixels). Frames
+     * are always real guest output — never a placeholder image.
+     */
+    fun latestFrame(): GuestFrame? = null
+
+    /**
+     * Injects an absolute pointer event (QEMU space, 0..0x7FFF per axis).
+     * Returns false when no guest is running or input is unsupported.
+     */
+    fun sendPointer(xAbs: Int, yAbs: Int, down: Boolean): Boolean = false
+
+    /** Injects a key event (QEMU QKeyCode value). False when unsupported. */
+    fun sendKey(qKeyCode: Int, down: Boolean): Boolean = false
 }
 
 /**
@@ -109,6 +164,37 @@ class EmulatorController(
     val state: EmulatorState get() = stateMachine.state
     val capabilities: BackendCapabilities get() = backend.capabilities
     val currentFps: Double? get() = backend.currentFps
+
+    /**
+     * Latest guest frame from the backend, or null when there is none.
+     * Safe to poll from a UI frame callback: when no guest is running the
+     * backend returns null rather than a fabricated image.
+     */
+    fun latestFrame(): GuestFrame? = try {
+        backend.latestFrame()
+    } catch (error: Exception) {
+        null
+    } catch (error: LinkageError) {
+        null
+    }
+
+    /** Forwards absolute pointer input (QEMU 0..0x7FFF space) to the backend. */
+    fun sendPointer(xAbs: Int, yAbs: Int, down: Boolean): Boolean = try {
+        backend.sendPointer(xAbs, yAbs, down)
+    } catch (error: Exception) {
+        false
+    } catch (error: LinkageError) {
+        false
+    }
+
+    /** Forwards a key event (QEMU QKeyCode value) to the backend. */
+    fun sendKey(qKeyCode: Int, down: Boolean): Boolean = try {
+        backend.sendKey(qKeyCode, down)
+    } catch (error: Exception) {
+        false
+    } catch (error: LinkageError) {
+        false
+    }
 
     fun start(config: EmulatorConfig): BackendResult {
         val transition = stateMachine.dispatch(EmulatorEvent.START)

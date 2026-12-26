@@ -58,7 +58,28 @@ if(FIREEMU_WITH_QEMU)
     endif()
     list(SORT QEMU_ARCHIVES)
 
+    # Link recipe mirrors the host-proven adapter-smoke link (see
+    # .github/workflows/adapter-smoke.yml): QEMU's meson archives contain
+    # constructor-only registration objects (e.g. hw/core/vmstate-if.o,
+    # registered via TYPE_INIT) that the linker silently drops from a
+    # plain archive link — missing them aborts at runtime with
+    # "missing interface 'vmstate-if'". --whole-archive forces every
+    # object in. libqemuutil.a is the exception: it must stay a normal
+    # archive and be linked LAST (it carries stubs like fw_cfg helpers
+    # that duplicate symbols in other archives when force-included).
+    set(QEMU_WHOLE_ARCHIVES "")
+    set(QEMU_UTIL_ARCHIVE "")
+    foreach(archive IN LISTS QEMU_ARCHIVES)
+        get_filename_component(archive_name "${archive}" NAME)
+        if(archive_name STREQUAL "libqemuutil.a")
+            set(QEMU_UTIL_ARCHIVE "${archive}")
+        else()
+            list(APPEND QEMU_WHOLE_ARCHIVES "${archive}")
+        endif()
+    endforeach()
+
     target_link_libraries(fireemu_core PRIVATE
-        -Wl,--start-group ${QEMU_ARCHIVES} -Wl,--end-group
+        "-Wl,--whole-archive" ${QEMU_WHOLE_ARCHIVES} "-Wl,--no-whole-archive"
+        "-Wl,--no-as-needed" "-Wl,--start-group" ${QEMU_UTIL_ARCHIVE} "-Wl,--end-group"
         z m dl)
 endif()
