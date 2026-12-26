@@ -895,24 +895,31 @@ static int input_run_one(unsigned int devfn)
     uart_puts("\n");
 
     {
+        /* NB: byte-wise reads only — device-config MMIO faults on
+         * misaligned accesses (the earlier u32 @dcfg+6 probe hung
+         * the guest before any buffer was posted). virtio_input_
+         * config: select@0 subsel@1 size@2, union @8; absinfo
+         * max is the second u32 of the union (@12). */
         volatile unsigned char *dcfg = (volatile unsigned char *)(
             (volatile unsigned char *)device_cfg.bar_base +
             device_cfg.offset);
-        unsigned int sz;
+        unsigned int xmax;
         dcfg[0] = 0;
         dcfg[1] = 1; /* EV_KEY */
         __asm__ volatile("dsb" ::: "memory");
-        sz = *(volatile unsigned short *)(dcfg + 130);
         uart_puts("INPUT: evkey size=");
-        uart_puthex(sz);
+        uart_puthex(dcfg[2]);
         dcfg[0] = 0;
         dcfg[1] = 3; /* EV_ABS */
         __asm__ volatile("dsb" ::: "memory");
-        sz = *(volatile unsigned short *)(dcfg + 130);
+        xmax = (unsigned int)dcfg[12] |
+               ((unsigned int)dcfg[13] << 8) |
+               ((unsigned int)dcfg[14] << 16) |
+               ((unsigned int)dcfg[15] << 24);
         uart_puts(" abs size=");
-        uart_puthex(sz);
+        uart_puthex(dcfg[2]);
         uart_puts(" absmax=");
-        uart_puthex(*(volatile unsigned int *)(dcfg + 6));
+        uart_puthex(xmax);
         uart_puts("\n");
     }
 
