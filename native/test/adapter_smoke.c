@@ -219,6 +219,8 @@ static void *watchdog_fn(void *arg)
                    (round + 1) * 5, tid, state, sysbuf);
             fflush(stdout);
             if (state == 'R' || state == 'S') {
+                printf("WDASK t=%ds tid=%ld state=%c\n", (round + 1) * 5, tid, state);
+                fflush(stdout);
                 syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
                 struct timespec shortn = { .tv_sec = 0, .tv_nsec = 250000000L };
                 nanosleep(&shortn, NULL);
