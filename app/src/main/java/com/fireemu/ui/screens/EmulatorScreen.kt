@@ -188,11 +188,15 @@ fun EmulatorScreen(
                         if (state != EmulatorState.RUNNING && state != EmulatorState.PAUSED) {
                             false
                         } else {
-                            val code = GuestKeyboard.qKeyCodeFor(event.nativeKeyCode)
+                            val androidEvent = event.nativeKeyEvent
+                            val code = GuestKeyboard.qKeyCodeFor(androidEvent.keyCode)
                             if (code == null) {
                                 false
                             } else {
-                                viewModel.sendKeyToGuest(code, event.type == KeyEventType.KeyDown)
+                                viewModel.sendKeyToGuest(
+                                    code,
+                                    androidEvent.action == android.view.KeyEvent.ACTION_DOWN
+                                )
                                 true
                             }
                         }

@@ -178,15 +178,21 @@ jobs:
             case "$a" in *libqemuutil.a) ;; *) WHOLE+=("$a") ;; esac
           done
           echo "DIAG whole-archive members: ${#WHOLE[@]}"
+          # --allow-multiple-definition: QEMU's configure did not detect
+          # Bionic's memfd_create, so a compat fallback is compiled into
+          # the staged archives AND libc.a provides the real one. The
+          # shared-lib link interposes silently; a static link errors.
+          # First definition wins, which is fine for the smoke path.
           "$CLANG" --target=aarch64-linux-android26 -static -O1 -g \
             /tmp/adapter_smoke-arm64.o /tmp/adapter-arm64.o \
             -Wl,--whole-archive "${WHOLE[@]}" -Wl,--no-whole-archive \
             -Wl,--no-as-needed -Wl,--start-group \
               "$STAGE/lib/libqemuutil.a" "$STAGE"/lib-sysroot/*.a -Wl,--end-group \
+            -Wl,--allow-multiple-definition \
             -lz -lm -o /tmp/adapter_smoke_arm64 >> /tmp/arm64-harness.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            echo "::error::static arm64 harness link failed (exit $CODE): $(grep -E 'error|undefined|cannot find' /tmp/arm64-harness.log | head -8 | tr '\n' '|' | cut -c1-1400)"
+            echo "::error::static arm64 harness link failed (exit $CODE): $(grep -EA3 'error:|duplicate symbol|undefined reference|cannot find' /tmp/arm64-harness.log | head -10 | tr '\n' '|' | cut -c1-1400)"
             exit $CODE
           fi
           ls -la /tmp/adapter_smoke_arm64
