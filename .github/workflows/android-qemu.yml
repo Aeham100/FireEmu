@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build pkg-config curl make flex bison \
-            qemu-user gcc-arm-linux-gnueabi android-tools-fsutils e2fsprogs
+            qemu-user gcc-arm-linux-gnueabi e2fsprogs
           python3 -m pip install --break-system-packages "meson==1.4.1" \
             || python3 -m pip install --user "meson==1.4.1"
           meson --version; ninja --version; pkg-config --version
@@ -268,8 +268,32 @@ jobs:
           [ -f "$IMG" ] || { echo "::error::arm64 system image not found at $IMG"; exit 1; }
           RAW="$RUNNER_TEMP/system-raw.img"
           if [ "$(head -c 3 "$IMG" | od -An -tx1 | tr -d ' ')" = "3aff26" ]; then
-            simg2img "$IMG" "$RAW" >> /tmp/dyn-harness.log 2>&1 || {
-              echo "::error::simg2img failed: $(tail -c 600 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-600)"; exit 1; }
+            # Android sparse image: expand with inline python3 (no
+            # external simg2img package dependency).
+            python3 - "$IMG" "$RAW" > /tmp/sparse.log 2>&1 <<'PYEOF' || {
+              echo "::error::sparse expansion failed: $(tail -c 600 /tmp/sparse.log | tr '\n' '|' | cut -c1-600)"; exit 1; }
+          import struct, sys
+          data = open(sys.argv[1], 'rb').read()
+          magic, _maj, _min, fhs, chs, blk, _tb, nchunks, _crc = struct.unpack_from('<IHHiIIII', data, 0)
+          assert magic == 0xED26FF3A, hex(magic)
+          off = fhs
+          with open(sys.argv[2], 'wb') as out:
+              for _ in range(nchunks):
+                  ctype, _r, cblks, tsz = struct.unpack_from('<HHII', data, off)
+                  payload = data[off + chs:off + tsz]
+                  if ctype == 0xCAC1:
+                      out.write(payload)
+                  elif ctype == 0xCAC2:
+                      out.write(payload * (cblks * blk // len(payload)))
+                  elif ctype == 0xCAC3:
+                      out.write(b'\x00' * (cblks * blk))
+                  elif ctype == 0xCAC4:
+                      pass
+                  else:
+                      raise SystemExit('unknown sparse chunk type %#x' % ctype)
+                  off += tsz
+          print('sparse->raw ok')
+          PYEOF
           else
             cp "$IMG" "$RAW"
           fi
