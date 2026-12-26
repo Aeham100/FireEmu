@@ -39,7 +39,7 @@ modern Material 3 Expressive host interface.
 | Logs & diagnostics with export | ✅ Implemented |
 | Emulator lifecycle state machine + controller (start/pause/resume/restart/stop/snapshot/save-state) | ✅ Implemented + unit-tested |
 | Floating-ball emulator controls, FPS/perf surface | ✅ UI implemented; values are real or `—`, never fabricated |
-| Booting a guest with the linked QEMU core | 🟡 **Linked APK builds in CI; guest boots on host**: embedded QEMU 9.0.2 boots a freestanding guest kernel through the adapter (`adapter-smoke.yml` ✅), and the Android cross-build (`android-qemu.yml` ✅) links the full core into the app APK (arm64-v8a). Still missing: on-device execution proof + a retail-device machine model (see native/README.md) |
+| Booting a guest with the linked QEMU core | 🟡 **Linked APK builds in CI; arm64 core executes in CI**: embedded QEMU 9.0.2 boots a freestanding guest kernel through the adapter on the host (`adapter-smoke.yml` ✅); the Android cross-build (`android-qemu.yml` ✅) links the full core into the app APK (arm64-v8a) and executes the cross-built arm64 adapter under `qemu-aarch64` against the same guest. The emulator UI renders real guest frames and forwards touch/keyboard input. Still missing: execution of the linked `.so` under ART on a physical device + a retail-device machine model (see native/README.md) |
 | Retail-device images (Flame/Nexus 4/…) booting | ⛔ Requires exact hardware machine models |
 
 Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
