@@ -67,8 +67,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import com.fireemu.core.emu.GuestFrame
@@ -186,15 +188,11 @@ fun EmulatorScreen(
                         if (state != EmulatorState.RUNNING && state != EmulatorState.PAUSED) {
                             false
                         } else {
-                            val androidEvent = event.nativeKeyEvent
-                            val code = GuestKeyboard.qKeyCodeFor(androidEvent.keyCode)
+                            val code = GuestKeyboard.qKeyCodeFor(event.nativeKeyCode)
                             if (code == null) {
                                 false
                             } else {
-                                viewModel.sendKeyToGuest(
-                                    code,
-                                    androidEvent.action == android.view.KeyEvent.ACTION_DOWN
-                                )
+                                viewModel.sendKeyToGuest(code, event.type == KeyEventType.KeyDown)
                                 true
                             }
                         }

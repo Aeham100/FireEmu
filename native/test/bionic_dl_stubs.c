@@ -16,6 +16,15 @@
 
 #include <dlfcn.h>
 
+/*
+ * Static Bionic requires the executable's TLS segment to be at least
+ * 64-byte aligned on arm64 and aborts at startup otherwise
+ * ("executable's TLS segment is underaligned"). Some staged objects
+ * contribute only 8-aligned TLS; this dummy 64-aligned TLS object
+ * forces PT_TLS alignment to 64 in the final link.
+ */
+__thread char fireemu_tls_alignment_pad[64] __attribute__((aligned(64)));
+
 void *dlopen(const char *filename, int flag)
 {
     (void)filename;
