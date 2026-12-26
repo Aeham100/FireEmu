@@ -90,6 +90,14 @@ jobs:
             echo "::error::--- $f (last error lines) ---"
             grep -iE 'error|failed|not found|unknown' "$f" 2>/dev/null | tail -6 | cut -c1-300 | tr '\n' '|' | cut -c1-1200 | sed 's/^/::error::/'
           done
+          QBUILD="$QEMU_ANDROID_BUILD/qemu-out-arm64-v8a/build.log"
+          if [ -f "$QBUILD" ]; then
+            echo "::error::--- QEMU build.log FAILED targets + first errors ---"
+            grep -E '^FAILED:' "$QBUILD" | head -6 | cut -c1-250 | tr '\n' '|' | cut -c1-1000 | sed 's/^/::error::/'
+            grep -E 'error:' "$QBUILD" | head -10 | cut -c1-250 | tr '\n' '|' | cut -c1-1200 | sed 's/^/::error::/'
+            echo "::error::--- QEMU build.log tail ---"
+            tail -c 1200 "$QBUILD" | tr '\n' '|' | cut -c1-1200 | sed 's/^/::error::/'
+          fi
 
       - name: Link-check libfireemu_core.so (standalone CMake, NDK toolchain)
         if: success()
@@ -127,6 +135,8 @@ jobs:
           name: libfireemu_core-arm64
           path: |
             ${{ runner.temp }}/core-build/libfireemu_core.so
+            ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/build.log
+            ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/configure.log
             /tmp/build-qemu.log
             /tmp/core-link.log
           if-no-files-found: ignore
