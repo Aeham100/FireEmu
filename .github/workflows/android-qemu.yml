@@ -68,6 +68,7 @@ jobs:
           install_pkg "ndk;27.1.12297006"
           install_pkg "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "NDK_DIR=$SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
           "$SDKM" --sdk_root="$SDK_ROOT" --list_installed | head -20
 
