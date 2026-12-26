@@ -134,7 +134,7 @@ EOF
 else
   echo "==> Building libffi $LIBFFI_VERSION for $ABI (NDK sysroot has none)"
   LIBFFI_SRC="$BUILD_DIR/src/libffi-$LIBFFI_VERSION"
-  fetch_tarball "https://sourceware.org/pub/libffi/libffi-$LIBFFI_VERSION.tar.gz" "$LIBFFI_SRC"
+  fetch_tarball "https://github.com/libffi/libffi/releases/download/v$LIBFFI_VERSION/libffi-$LIBFFI_VERSION.tar.gz" "$LIBFFI_SRC"
   mkdir -p "$BUILD_DIR/libffi-out-$ABI" && pushd "$BUILD_DIR/libffi-out-$ABI" >/dev/null
   "$LIBFFI_SRC/configure" \
     --host="$TRIPLE" --prefix="$STAGE" \
