@@ -222,6 +222,7 @@ jobs:
           export FIREEMU_QEMU_DATA_DIR="$PWD/app/src/main/assets/qemu-data"
           export FIREEMU_SMOKE_MARKER_TIMEOUT=180
           export FIREEMU_REQUIRE_FRAME=1
+          export FIREEMU_REQUIRE_INPUT=1
           timeout 900 qemu-aarch64 /tmp/adapter_smoke_arm64 \
             "$PWD/smoke-boot.img" "$PWD/smoke-work-arm64" \
             > /tmp/arm64-smoke.log 2>&1
@@ -392,6 +393,7 @@ jobs:
           export FIREEMU_QEMU_DATA_DIR="$PWD/app/src/main/assets/qemu-data"
           export FIREEMU_SMOKE_MARKER_TIMEOUT=180
           export FIREEMU_REQUIRE_FRAME=1
+          export FIREEMU_REQUIRE_INPUT=1
           timeout 900 qemu-aarch64 -L "$SYSROOT" -E LD_LIBRARY_PATH=/system/lib64 \
             /tmp/adapter_smoke_dyn "$PWD/smoke-boot.img" "$PWD/smoke-work-dyn" \
             > /tmp/dyn-smoke.log 2>&1

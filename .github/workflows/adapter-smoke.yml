@@ -196,6 +196,7 @@ jobs:
           mkdir -p smoke-work
           export FIREEMU_QEMU_DATA_DIR="$PWD/qemu-src/pc-bios"
           export FIREEMU_REQUIRE_FRAME=1
+          export FIREEMU_REQUIRE_INPUT=1
           export FIREEMU_SMOKE_MARKER_TIMEOUT=45
           ls -la "$FIREEMU_QEMU_DATA_DIR/efi-virtio.rom" || echo "efi-virtio.rom NOT FOUND in pc-bios"
           timeout 300 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \

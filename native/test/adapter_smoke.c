@@ -237,6 +237,37 @@ int main(int argc, char **argv)
         fflush(stdout);
     }
 
+    if (getenv("FIREEMU_REQUIRE_INPUT")) {
+        check("guest input waiting",
+              wait_for_marker(serial_log, "INPUT: waiting",
+                              marker_timeout_seconds()));
+        bool input_ok = false;
+        struct timespec deadline;
+        clock_gettime(CLOCK_MONOTONIC, &deadline);
+        deadline.tv_sec += marker_timeout_seconds();
+        for (;;) {
+            /* QKeyCode 'a' == 36; pointer = absolute coords. */
+            fireemu_qemu_send_key(36, true);
+            fireemu_qemu_send_key(36, false);
+            fireemu_qemu_send_pointer(0x1000, 0x2000, true);
+            fireemu_qemu_send_pointer(0x1000, 0x2000, false);
+            if (file_contains(serial_log, "FIREEMU_SMOKE_INPUT_OK")) {
+                input_ok = true;
+                break;
+            }
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if (now.tv_sec > deadline.tv_sec ||
+                (now.tv_sec == deadline.tv_sec &&
+                 now.tv_nsec > deadline.tv_nsec)) {
+                break;
+            }
+            struct timespec nap = { .tv_sec = 0, .tv_nsec = 150 * 1000 * 1000 };
+            nanosleep(&nap, NULL);
+        }
+        check("guest received key+pointer input", input_ok);
+    }
+
     check("pause", fireemu_qemu_pause());
     check("double pause refused", fireemu_qemu_pause() == false);
     check("resume", fireemu_qemu_resume());

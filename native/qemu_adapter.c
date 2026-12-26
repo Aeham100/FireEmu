@@ -680,6 +680,10 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
      * even headless. A guest still needs its own virtio-gpu driver to
      * draw anything; until then no frames are produced (honestly). */
     PUSH("-device"); PUSH("virtio-gpu-pci");
+    /* Input: combined virtio keyboard/tablet device so the console
+     * input path (touch/keyboard injection) has a real guest-visible
+     * endpoint, instead of events going to a display with no handler. */
+    PUSH("-device"); PUSH("virtio-input-pci");
     /* Network: user-mode NAT (slirp is built into both the host smoke
      * core and the Android cross-build). Guests need a virtio-net
      * driver to use it. */

@@ -40,6 +40,15 @@ the PXE ROMs from iPXE). They are extracted to the app's private
 storage at runtime and handed to QEMU as its data directory; they are
 data files for the emulator, not firmware images for any device.
 
+libslirp (user-mode networking, linked core only)
+-------------------------------------------------
+The linked QEMU core includes libslirp 4.8.0
+(https://gitlab.freedesktop.org/slirp/libslirp), built from source by
+`native/build-qemu.sh`, for QEMU's user-mode networking backend.
+libslirp is distributed under the BSD 3-Clause Licence (see the
+libslirp source tree for the full text). The default stub build does
+not link libslirp.
+
 Android / Jetpack dependencies
 ------------------------------
 FireEmu depends on AndroidX and Jetpack Compose libraries from Google,
