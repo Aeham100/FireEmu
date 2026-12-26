@@ -247,6 +247,19 @@ static void gpu_submit(unsigned int cmd_len, unsigned int resp_len)
     gpu_desc[1].len = resp_len;
     gpu_desc[1].flags = DESC_F_WRITE;
     gpu_desc[1].next = 0;
+    uart_puts("GPU: d0 a=");
+    uart_puthex((unsigned int)gpu_desc[0].addr);
+    uart_puts(" l=");
+    uart_puthex(gpu_desc[0].len);
+    uart_puts(" f=");
+    uart_puthex(gpu_desc[0].flags);
+    uart_puts(" d1 a=");
+    uart_puthex((unsigned int)gpu_desc[1].addr);
+    uart_puts(" l=");
+    uart_puthex(gpu_desc[1].len);
+    uart_puts(" f=");
+    uart_puthex(gpu_desc[1].flags);
+    uart_puts("\n");
     gpu_avail.ring[slot] = 0;
     __asm__ volatile("dsb" ::: "memory");
     gpu_avail.idx = (unsigned short)(gpu_avail_idx + 1u);
@@ -297,6 +310,26 @@ static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
     uart_puthex(gpu_used.idx);
     uart_puts(" type=");
     uart_puthex(type);
+    uart_puts("\nGPU: respw ");
+    uart_puthex(((unsigned int *)gpu_resp)[0]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_resp)[1]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_resp)[2]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_resp)[3]);
+    uart_puts("\nGPU: cmdw ");
+    uart_puthex(((unsigned int *)gpu_cmd)[0]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_cmd)[1]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_cmd)[2]);
+    uart_putc(' ');
+    uart_puthex(((unsigned int *)gpu_cmd)[3]);
+    uart_puts("\nGPU: usedelem ");
+    uart_puthex(gpu_used.ring[(gpu_used_seen - 1u) & 63u].id);
+    uart_putc('/');
+    uart_puthex(gpu_used.ring[(gpu_used_seen - 1u) & 63u].len);
     uart_puts("\n");
     return type;
 }
@@ -345,6 +378,17 @@ static void gpu_smoke_test(void)
         }
     }
 
+    uart_puts("GPU: desc=");
+    uart_puthex((unsigned int)gpu_desc);
+    uart_puts(" cmd=");
+    uart_puthex((unsigned int)gpu_cmd);
+    uart_puts(" resp=");
+    uart_puthex((unsigned int)gpu_resp);
+    uart_puts(" avail=");
+    uart_puthex((unsigned int)&gpu_avail);
+    uart_puts(" used=");
+    uart_puthex((unsigned int)&gpu_used);
+    uart_puts("\n");
     uart_puts("GPU: scanning PCI\n");
     for (devfn = 0; devfn < 0x100u && !found; devfn++) {
         volatile unsigned int *cfg = pcicfg(devfn, 0);
