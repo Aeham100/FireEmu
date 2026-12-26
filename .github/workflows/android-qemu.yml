@@ -176,6 +176,7 @@ jobs:
           # dl* stubs: static Bionic has no dlopen (it lives in the
           # dynamic linker); glib's gmodule references them at link time.
           "$CLANG" --target=aarch64-linux-android26 -static -O1 -g -std=gnu11 \
+            -fno-function-sections -fno-data-sections \
             -c native/test/bionic_dl_stubs.c -o /tmp/bionic_dl_stubs.o \
             >> /tmp/arm64-harness.log 2>&1 || {
               echo "::error::dl stubs cross-compile failed: $(grep -E 'error|fatal' /tmp/arm64-harness.log | head -5 | tr '\n' '|' | cut -c1-1000)"; exit 1; }
@@ -189,7 +190,7 @@ jobs:
           # the staged archives AND libc.a provides the real one. The
           # shared-lib link interposes silently; a static link errors.
           # First definition wins, which is fine for the smoke path.
-          "$CLANG" --target=aarch64-linux-android26 -static -O1 -g \
+          "$CLANG" --target=aarch64-linux-android26 -static -O1 -g -Wl,--no-gc-sections \
             /tmp/adapter_smoke-arm64.o /tmp/adapter-arm64.o /tmp/bionic_dl_stubs.o \
             -Wl,--whole-archive "${WHOLE[@]}" -Wl,--no-whole-archive \
             -Wl,--no-as-needed -Wl,--start-group \
