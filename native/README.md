@@ -24,7 +24,7 @@ picture, or reports FPS for a guest that is not running.
 
 ```bash
 # 1. Cross-compile everything for Android arm64-v8a with the NDK
-#    (libffi, libiconv, PCRE2, glib, pixman, then QEMU arm-softmmu;
+#    (libffi, libiconv, PCRE2, glib, pixman, libslirp, then QEMU arm-softmmu;
 #    all from pinned sources — no prebuilt sysroot needed):
 native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 
@@ -36,24 +36,29 @@ native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 prerequisite (NDK clang, meson/ninja, downloads).
 
 **Status: the full linked build works in CI, and the cross-built
-arm64 core is executed in CI.** The `android-qemu.yml` workflow
-cross-compiles the entire stack, links `libfireemu_core.so` against
-it (standalone CMake link-check), then statically links the adapter
-+ smoke driver against the same staged arm64 archives and *runs*
-that aarch64-Android binary under `qemu-aarch64` user-mode emulation
-with the bundled pc-bios assets: the cross-built core boots the
-freestanding smoke guest to its serial marker and honors
-pause/resume/stop/second-start refusal. It then builds the real APK
-with `-PfireemuWithQemu=true` and verifies the package contains the
-QEMU core plus the bundled pc-bios ROM assets. The host-side
-`adapter-smoke.yml` additionally *runs* the embedded QEMU on the
-host and boots the same guest through the adapter.
+arm64 core is executed in CI — statically and dynamically.**
+The `android-qemu.yml` workflow cross-compiles the entire stack,
+links `libfireemu_core.so` against it (standalone CMake
+link-check), then statically links the adapter + smoke driver
+against the same staged arm64 archives and *runs* that binary
+under `qemu-aarch64` user-mode emulation with the bundled pc-bios
+assets. It then loads the **shipped `libfireemu_core.so` through
+the real Android Bionic `linker64`** (extracted from an API 28
+arm64 system image) under `qemu-aarch64`. In both executions —
+and in the host-side `adapter-smoke.yml` run — the freestanding
+smoke guest boots to its serial marker, honors
+pause/resume/stop/second-start refusal, and drives the attached
+`virtio-gpu-pci` device (create/attach/scanout/transfer/flush)
+to draw a pattern that the host frame callback verifiably
+receives. The workflow then builds the real APK with
+`-PfireemuWithQemu=true` and verifies the package contains the
+QEMU core plus the bundled pc-bios ROM assets.
 
-What that does **not** yet prove: loading/executing the linked `.so`
-under Android's linker/ART on a physical device (the CI execution
-uses a statically linked harness under CPU emulation, not the
-shared library in-process), and booting genuine Firefox OS firmware
-(needs a retail/emulator machine model — see below). No Firefox OS
+What that does **not** yet prove: execution under ART on a
+physical device (CI uses `qemu-aarch64` user-mode emulation with
+the real Bionic linker and libraries, not Android's app process),
+and booting genuine Firefox OS firmware (needs a
+retail/emulator machine model — see below). No Firefox OS
 version is claimed as supported until a real image reaches Gaia.
 
 ## Embedding strategy
@@ -111,6 +116,10 @@ Linking QEMU archives is only half the job. The adapter must wire:
 1. **Machine selection** — 🔵 done in adapter: only `virt` starts;
    anything else returns an `ERROR:` string instead of crashing (see
    "Machine models" above for why goldfish/ranchu/retail stay blocked).
+   The adapter requests `virt,highmem=off`: with QEMU's default
+   `highmem=on` the PCIe ECAM/MMIO windows sit above 4GB, unreachable
+   for 32-bit guests (Firefox OS kernels included); `highmem=off`
+   keeps ECAM at `0x3f000000` and the MMIO window at `0x10000000`.
 2. **Display handover** — 🔵 adapter registers a display-change
    listener and invokes the host frame callback with the guest surface
    (called with the BQL held; the host must copy pixels). The JNI
@@ -118,8 +127,10 @@ Linking QEMU archives is only half the job. The adapter must wire:
    `EmulatorBackend.latestFrame()` (real guest pixels only). The
    emulator UI now presents them (polled `latestFrame()` → Bitmap in
    `EmulatorScreen`, converted off the main thread) and nothing is
-   drawn until a real guest produces frames. Remaining: on-device
-   verification.
+   drawn until a real guest produces frames. The smoke guest's
+   virtio-gpu-drawn pattern is asserted end-to-end in CI (host and
+   both arm64 executions). Remaining: on-device verification with a
+   real guest.
 3. **Input injection** — 🔵 adapter sends absolute-pointer and key
    events through QEMU's input API (clamped to the 0..0x7FFF range),
    exposed over JNI (`sendPointer`/`sendKey`). The UI wires touch
@@ -127,13 +138,19 @@ Linking QEMU archives is only half the job. The adapter must wire:
    keyboard (`KeyEvent` → QKeyCode table in core) to those calls.
    Remaining: on-device verification with a bootable guest.
 4. **Sensor forwarding** — `SensorManager` → guest Goldfish sensors pipe.
-5. **Audio** — guest audio → `AudioTrack`; microphone → `AudioRecord`
-   (runtime permissions already declared).
+5. **Audio** — 🔵 adapter attaches `intel-hda` + `hda-duplex` backed
+   by a `none` audiodev (device present for the guest; deliberately
+   silent until host forwarding exists). Remaining: guest audio →
+   `AudioTrack`; microphone → `AudioRecord` (runtime permissions
+   already declared), plus a guest-visible audio driver.
 6. **Storage** — 🔵 adapter attaches system (read-mostly,
    `snapshot=on`), per-device `userdata`, and the virtual SD directory
    as virtio-blk drives; a still-sparse `system.img` is rejected with
    expand-first guidance instead of being handed to QEMU raw.
-7. **Network** — user-mode NAT via the host connection.
+7. **Network** — 🔵 slirp user-mode networking is built into both
+   the host and Android cores and a `virtio-net-pci` device is
+   attached (`-netdev user,id=net0`). A guest still needs its own
+   virtio-net driver before any of this is usable.
 
 Until the adapter lands and a Mozilla emulator build actually reaches
 Gaia under it, no Firefox OS version is claimed as supported — see

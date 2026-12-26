@@ -179,13 +179,18 @@ jobs:
             images, ext4, ZIP packages) plus a compatibility checker that
             never claims a guest boots based on static analysis alone.
           - The linked core is proven in CI to link into this APK and to
-            execute a freestanding ARM guest through the adapter (host smoke
-            test, and the cross-built arm64 adapter under qemu-aarch64). The
-            emulator UI renders real guest frames and forwards
-            touch/keyboard input to the guest.
+            execute a freestanding ARM guest through the adapter: host smoke
+            test, the cross-built arm64 adapter under qemu-aarch64, and the
+            shipped libfireemu_core.so loaded through the real Bionic
+            linker64 under qemu-aarch64. In all three, the guest draws via
+            the attached virtio-gpu-pci device and the host frame callback
+            verifiably receives the drawn pixels. The adapter also attaches
+            slirp user-net + virtio-net-pci and intel-hda audio (a guest
+            still needs its own drivers). The emulator UI renders real
+            guest frames and forwards touch/keyboard input to the guest.
           - Snapshot/save-state are honestly reported as unavailable.
-          - **Not yet proven:** running the linked core under Android's
-            linker/ART on a physical device, and booting genuine Firefox OS
+          - **Not yet proven:** running the linked core under ART on a
+            physical device, and booting genuine Firefox OS
             firmware. Upstream QEMU ships no goldfish/ranchu or retail
             (Flame, Nexus 4, …) machine models, and FireEmu refuses to call
             such images bootable. No Firefox OS version is claimed as
