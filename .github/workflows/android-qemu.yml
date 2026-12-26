@@ -380,14 +380,11 @@ jobs:
             echo "::error::linker64 extraction failed: $(tail -c 800 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-800)"; exit 1; }
           chmod +x "$SYSROOT/system/bin/linker64"
           file "$SYSROOT/system/bin/linker64"
-          for lib in libc.so libm.so libdl.so liblog.so; do
+          for lib in libc.so libm.so libdl.so liblog.so libc++.so libz.so; do
             extract_first "$SYSROOT/system/lib64/$lib" \
               "/system/lib64/$lib" "/apex/com.android.runtime/lib64/bionic/$lib" || {
               echo "::error::extraction of $lib failed"; exit 1; }
           done
-          extract_first "$SYSROOT/system/lib64/libz.so" \
-            /system/lib64/libz.so /apex/com.android.runtime/lib64/bionic/libz.so \
-            || echo "::warning::libz.so not in image (continuing)"
           cp "$SO" "$SYSROOT/system/lib64/libfireemu_core.so"
           ls -la "$SYSROOT/system/bin" "$SYSROOT/system/lib64"
           mkdir -p smoke-work-dyn
