@@ -104,17 +104,20 @@ static bool wait_for_marker(const char *path, const char *needle, int seconds)
  * and writes its frames to fd 2 (backtrace_symbols_fd avoids malloc).
  * SIGSEGV is used because QEMU-created threads block every other
  * signal (qemu_thread_create masks all but SIGSEGV/SIGFPE/SIGILL). */
+static int diagfd = -1;
+
 static void bt_handler(int sig)
 {
     (void)sig;
+    int out = diagfd >= 0 ? diagfd : STDERR_FILENO;
     const char hm[] = "HND\n";
-    ssize_t hw = write(STDERR_FILENO, hm, sizeof(hm) - 1);
+    ssize_t hw = write(out, hm, sizeof(hm) - 1);
     (void)hw;
     void *frames[48];
     int n = backtrace(frames, 48);
-    backtrace_symbols_fd(frames, n, 2);
+    backtrace_symbols_fd(frames, n, out);
     const char msg[] = "BTEND\n";
-    ssize_t ignored = write(STDERR_FILENO, msg, sizeof(msg) - 1);
+    ssize_t ignored = write(out, msg, sizeof(msg) - 1);
     (void)ignored;
 }
 
@@ -131,6 +134,9 @@ static void bt_install(void)
 
 int main(int argc, char **argv)
 {
+    /* Diagnostics go to a dedicated fd (unbuffered dprintf): stdout is
+     * fully buffered to a file and lost at _exit if not flushed. */
+    diagfd = open("/tmp/diag.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     bt_install();
     if (argc != 3) {
         fprintf(stderr, "usage: %s <boot.img> <workdir>\n", argv[0]);
@@ -214,25 +220,23 @@ int main(int argc, char **argv)
                     syscall_buf[m] = '\0';
                     fclose(f);
                 }
-                printf("PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
-                       sample, e->d_name, comm, state, utime, stime, syscall_buf);
+                dprintf(diagfd, "PROCSTATE s%d tid=%s comm=%s state=%c utime=%lu stime=%lu syscall=%s\n",
+                        sample, e->d_name, comm, state, utime, stime, syscall_buf);
                 /* Ask every other thread for a SIGSEGV stack dump
                  * (SIGSEGV is unblocked even in QEMU-created threads;
                  * interrupted syscalls resume or retry afterwards). */
                 {
                     long tid = atol(e->d_name);
                     if (tid != (long)syscall(SYS_gettid)) {
-                        printf("BTTARGET s%d tid=%ld comm=%s state=%c - asking for stack\n",
-                               sample, tid, comm, state);
-                        fflush(stdout);
+                        dprintf(diagfd, "BTTARGET s%d tid=%ld comm=%s state=%c - asking for stack\n",
+                                sample, tid, comm, state);
                         long rc1 = syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
                         struct timespec nap = { .tv_sec = 0, .tv_nsec = 250000000L };
                         nanosleep(&nap, NULL);
                         long rc2 = syscall(SYS_tgkill, getpid(), (int)tid, SIGILL);
                         nanosleep(&nap, NULL);
-                        printf("TGRC s%d tid=%ld rc_segv=%ld errno=%d rc_ill=%ld\n",
-                               sample, tid, rc1, errno, rc2);
-                        fflush(stdout);
+                        dprintf(diagfd, "TGRC s%d tid=%ld rc_segv=%ld errno=%d rc_ill=%ld\n",
+                                sample, tid, rc1, errno, rc2);
                     }
                 }
             }

@@ -194,17 +194,17 @@ jobs:
               O=$(grep "tid=$tid map=exe" /tmp/stackoffs.txt | sed -E 's/.* off=0x([0-9a-f]+).*/0x\1/' | head -12 | tr '\n' ' ')
               [ -n "$O" ] && addr2line -e ./adapter_smoke -f -C $O >> /tmp/addr2line.txt 2>/dev/null
             done
-            BTO=$(grep -oE '\(\+0x[0-9a-f]+\)' /tmp/adapter-smoke.log | tr -d '()' | head -240 | tr '\n' ' ')
+            BTO=$(grep -oE '\(\+0x[0-9a-f]+\)' /tmp/diag.log | tr -d '()' | head -240 | tr '\n' ' ')
             { echo "== BT ask =="; [ -n "$BTO" ] && addr2line -e ./adapter_smoke -f -C $BTO; } >> /tmp/addr2line.txt 2>/dev/null || true
             LIBCP=$(ldd ./adapter_smoke 2>/dev/null | awk '/libc\.so/{print $3; exit}')
-            LIBCO=$(grep -oE 'libc\.so\.6\(\+0x[0-9a-f]+\)' /tmp/adapter-smoke.log | grep -oE '0x[0-9a-f]+' | sort -u | head -8 | tr '\n' ' ')
+            LIBCO=$(grep -oE 'libc\.so\.6\(\+0x[0-9a-f]+\)' /tmp/diag.log | grep -oE '0x[0-9a-f]+' | sort -u | head -8 | tr '\n' ' ')
             { echo "== libc BT =="; { [ -n "$LIBCO" ] && [ -n "$LIBCP" ]; } && addr2line -e "$LIBCP" -f $LIBCO; } >> /tmp/addr2line.txt 2>/dev/null || true
           fi
           cat /tmp/adapter-smoke.log
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || TOP: $(grep -oE '\([_a-zA-Z][_a-zA-Z0-9]*\+' /tmp/adapter-smoke.log | sort | uniq -c | sort -rn | head -9 | tr '\n' '|' | cut -c1-520) || BTRES: $(grep -A90 '== BT ask ==' /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-800) || TG: $(grep -E 'TGRC|HND' /tmp/adapter-smoke.log | tail -14 | tr '\n' '|' | cut -c1-420) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || TOP: $(grep -oE '\([_a-zA-Z][_a-zA-Z0-9]*\+' /tmp/diag.log | sort | uniq -c | sort -rn | head -9 | tr '\n' '|' | cut -c1-520) || BTRES: $(grep -A90 '== BT ask ==' /tmp/addr2line.txt 2>/dev/null | tr '\n' '|' | cut -c1-800) || TG: $(grep -E 'TGRC|HND|BTTARGET' /tmp/diag.log | tail -14 | tr '\n' '|' | cut -c1-420) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."
