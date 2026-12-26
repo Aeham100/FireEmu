@@ -40,7 +40,7 @@ if(FIREEMU_WITH_QEMU)
 
     # The embedding adapter (upstream QEMU headers + staged includes).
     target_sources(fireemu_core PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../native/qemu_adapter.c)
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/qemu_adapter.c)
     target_compile_definitions(fireemu_core PRIVATE FIREEMU_WITH_QEMU=1)
     target_include_directories(fireemu_core PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}

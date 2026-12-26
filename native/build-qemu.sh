@@ -152,7 +152,7 @@ else
     --host="$TRIPLE" --prefix="$STAGE" \
     --enable-static --disable-shared --disable-docs \
     CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
-    CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: libffi configure failed; see configure.log" >&2; exit 1; }
+    CFLAGS="-O2 -fPIC" 2>&1 | tee configure.log || { echo "error: libffi configure failed; see configure.log" >&2; exit 1; }
   make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -5
   make install 2>&1 | tail -3
   popd >/dev/null
@@ -188,7 +188,7 @@ mkdir -p "$BUILD_DIR/libiconv-out-$ABI" && pushd "$BUILD_DIR/libiconv-out-$ABI" 
   --host="$TRIPLE" --prefix="$STAGE" \
   --enable-static --disable-shared \
   CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
-  CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: libiconv configure failed; see configure.log" >&2; exit 1; }
+  CFLAGS="-O2 -fPIC" 2>&1 | tee configure.log || { echo "error: libiconv configure failed; see configure.log" >&2; exit 1; }
 make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -3
 make install 2>&1 | tail -3
 popd >/dev/null
@@ -222,7 +222,7 @@ mkdir -p "$BUILD_DIR/pcre2-out-$ABI" && pushd "$BUILD_DIR/pcre2-out-$ABI" >/dev/
   --host="$TRIPLE" --prefix="$STAGE" \
   --enable-static --disable-shared --disable-jit \
   CC="$CC" AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
-  CFLAGS="-O2" 2>&1 | tee configure.log || { echo "error: pcre2 configure failed; see configure.log" >&2; exit 1; }
+  CFLAGS="-O2 -fPIC" 2>&1 | tee configure.log || { echo "error: pcre2 configure failed; see configure.log" >&2; exit 1; }
 make -j"$(nproc 2>/dev/null || echo 4)" 2>&1 | tail -3
 make install 2>&1 | tail -3
 popd >/dev/null
@@ -263,6 +263,7 @@ run_meson_build() {
   meson setup "$bld" "$src" \
     --cross-file "$CROSS_FILE" \
     --prefix="$STAGE" --buildtype=release --default-library=static \
+    -Db_staticpic=true \
     "$@" 2>&1 | tee "$bld.configure.log" || {
       echo "error: $name meson setup failed; see $bld.configure.log" >&2; exit 1; }
   echo "==> Building $name"
@@ -354,7 +355,7 @@ PKG_CONFIG="$(command -v pkg-config)" \
   -Dvhost_user=disabled -Dvhost_kernel=disabled -Dvhost_net=disabled \
   -Dvhost_crypto=disabled -Dvhost_vdpa=disabled \
   -Dvirtfs=disabled -Dvirtfs_proxy_helper=disabled -Dplugins=false \
-  -Dtools=disabled \
+  -Dtools=disabled -Db_staticpic=true \
   --enable-tcg 2>&1 | tee configure.log || {
     echo "error: QEMU configure failed; see configure.log" >&2; exit 1; }
 
