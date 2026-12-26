@@ -298,11 +298,71 @@ jobs:
           else
             cp "$IMG" "$RAW"
           fi
+          # The emulator system.img is a GPT disk image, not a bare
+          # filesystem: pull out the "system" filesystem first (direct
+          # partition, or the logical partition inside "super" for
+          # dynamic-partition images) so debugfs can read it.
+          FSIMG="$RUNNER_TEMP/system-part.img"
+          cat > /tmp/gpt_extract.py <<'PYEOF'
+          import struct, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          with open(src, 'rb') as f:
+              f.seek(512)
+              hdr = f.read(92)
+              if hdr[:8] != b'EFI PART':
+                  print('RAWFS')
+                  sys.exit(2)
+              part_lba = struct.unpack_from('<Q', hdr, 72)[0]
+              num_parts, part_size = struct.unpack_from('<II', hdr, 80)
+              f.seek(part_lba * 512)
+              entries = f.read(num_parts * part_size)
+              parts = []
+              for i in range(num_parts):
+                  e = entries[i*part_size:(i+1)*part_size]
+                  first, last = struct.unpack_from('<QQ', e, 32)
+                  if first == 0:
+                      continue
+                  name = e[56:128].decode('utf-16-le', 'ignore').split('\x00')[0]
+                  parts.append((name, first, last))
+              print('partitions:', ','.join(p[0] for p in parts))
+              for want, code in (('system', 0), ('super', 3)):
+                  for name, first, last in parts:
+                      if name == want:
+                          f.seek(first * 512)
+                          remaining = (last - first + 1) * 512
+                          with open(dst, 'wb') as out:
+                              while remaining > 0:
+                                  chunk = f.read(min(1 << 20, remaining))
+                                  if not chunk:
+                                      break
+                                  out.write(chunk)
+                                  remaining -= len(chunk)
+                          print('extracted', want)
+                          sys.exit(code)
+              sys.exit(1)
+          PYEOF
+          PARTKIND=$(python3 /tmp/gpt_extract.py "$RAW" "$FSIMG" 2>/tmp/gpt.log); PCODE=$?
+          echo "::warning::gpt: $PARTKIND code=$PCODE $(tr '\n' '|' < /tmp/gpt.log | cut -c1-300)"
+          if [ $PCODE -eq 2 ]; then
+            FSIMG="$RAW"
+          elif [ $PCODE -eq 3 ]; then
+            LPUNPACK="$ANDROID_HOME/build-tools/35.0.0/lpunpack"
+            [ -x "$LPUNPACK" ] || LPUNPACK=$(find "$ANDROID_HOME/build-tools" -name lpunpack -type f 2>/dev/null | head -1)
+            [ -n "$LPUNPACK" ] && [ -x "$LPUNPACK" ] || {
+              echo "::error::super partition found but lpunpack not found under $ANDROID_HOME/build-tools"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/lp-out"
+            "$LPUNPACK" "$FSIMG" "$RUNNER_TEMP/lp-out" >> /tmp/dyn-harness.log 2>&1 || {
+              echo "::error::lpunpack failed: $(tail -c 700 /tmp/dyn-harness.log | tr '\n' '|' | cut -c1-700)"; exit 1; }
+            FSIMG="$RUNNER_TEMP/lp-out/system.img"
+          elif [ $PCODE -ne 0 ]; then
+            echo "::error::GPT extraction failed (code $PCODE): $(tr '\n' '|' < /tmp/gpt.log | cut -c1-600)"; exit 1
+          fi
+          [ -f "$FSIMG" ] || { echo "::error::filesystem image not found: $FSIMG"; exit 1; }
           extract() {
             # debugfs exits 0 even when the file is missing and may
             # hand back a symlink's target path instead of contents,
             # so verify the result is a non-empty ELF.
-            debugfs -R "dump $1 $2" "$RAW" >> /tmp/dyn-harness.log 2>&1
+            debugfs -R "dump $1 $2" "$FSIMG" >> /tmp/dyn-harness.log 2>&1
             [ -s "$2" ] && file "$2" | grep -q 'ELF'
           }
           extract_first() {
