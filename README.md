@@ -109,8 +109,8 @@ on the default branch). Each release attaches:
 - `SHA256SUMS.txt`.
 
 Release notes state the honest capability status (see the table above):
-0.x releases are prereleases, genuine Firefox OS firmware does not boot
-yet, and no version claims firmware support.
+genuine Firefox OS firmware does not boot yet, and no version claims
+firmware support.
 
 ### Linking the real emulation core (experimental)
 

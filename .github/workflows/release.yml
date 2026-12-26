@@ -13,14 +13,14 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Version to release (without leading v), e.g. 0.1.0"
+        description: "Version to release (without leading v), e.g. 0.0.0.1"
         required: true
-        default: "0.1.0"
+        default: "0.0.0.1"
       prerelease:
         description: "Mark the GitHub release as a prerelease"
         type: boolean
         required: true
-        default: true
+        default: false
   push:
     tags:
       - "v*"
@@ -84,11 +84,7 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
-            # 0.x tags are early builds: mark prerelease until 1.0.
-            case "$VERSION" in
-              0.*) PRERELEASE="true" ;;
-              *) PRERELEASE="false" ;;
-            esac
+            PRERELEASE="false"
           else
             VERSION="${{ inputs.version_name }}"
             PRERELEASE="${{ inputs.prerelease }}"
