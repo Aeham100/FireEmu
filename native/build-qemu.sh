@@ -328,6 +328,10 @@ fi
 echo "==> Configuring QEMU for $ABI ($TRIPLE, API $API)"
 mkdir -p "$BUILD_DIR/qemu-out-$ABI"
 pushd "$BUILD_DIR/qemu-out-$ABI" >/dev/null
+# Force the real llvm-* binutils: QEMU's configure would otherwise pick
+# the NDK per-API wrappers (aarch64-linux-android26-ar), which meson's
+# linker detection does not recognise ("Unknown linker(s)").
+AR="$AR" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" STRIP="$STRIP" \
 "$QEMU_SRC/configure" \
   --target-list=arm-softmmu \
   --cross-prefix="$TOOLCHAIN/bin/${TRIPLE}${API}-" \
