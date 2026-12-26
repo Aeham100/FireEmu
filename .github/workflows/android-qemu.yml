@@ -29,6 +29,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Java 17 (Gradle 8.9 cannot parse newer JDK version strings)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Install build tools (pinned meson, ninja, pkg-config)
         run: |
           sudo apt-get update -qq
