@@ -321,13 +321,13 @@ static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
     uart_putc(' ');
     uart_puthex(((unsigned int *)gpu_resp)[3]);
     uart_puts("\nGPU: cmdw ");
-    uart_puthex(((unsigned int *)gpu_cmd)[0]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_cmd)[1]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_cmd)[2]);
-    uart_putc(' ');
-    uart_puthex(((unsigned int *)gpu_cmd)[3]);
+    {
+        unsigned int wi;
+        for (wi = 0; wi < 12; wi++) {
+            uart_puthex(((unsigned int *)gpu_cmd)[wi]);
+            uart_putc(' ');
+        }
+    }
     uart_puts("\nGPU: usedelem ");
     uart_puthex(gpu_used.ring[(gpu_used_seen - 1u) & 63u].id);
     uart_putc('/');
@@ -738,8 +738,9 @@ static void gpu_smoke_test(void)
         return;
     }
 
-    /* SET_SCANOUT (0x0104): rect@24 (x,y,w,h), scanout_id@40,
-     * resource_id@44. */
+    /* SET_SCANOUT (0x0104): rect@24 (x,y,w,h), then resource_id@40
+     * and scanout_id@44 (QEMU's struct order; verified empirically
+     * against ERR_INVALID_RESOURCE_ID with the opposite order). */
     gpu_begin(0x0104u);
     {
         unsigned int *c = (unsigned int *)(gpu_cmd + 24);
@@ -747,8 +748,8 @@ static void gpu_smoke_test(void)
         c[1] = 0;
         c[2] = width;
         c[3] = height;
-        c[4] = 0;
-        c[5] = 1;
+        c[4] = 1;
+        c[5] = 0;
     }
     resp = gpu_finish(48u, 64u);
     uart_puts("GPU: scanout resp=");
