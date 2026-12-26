@@ -155,6 +155,7 @@ jobs:
         if: success()
         run: |
           set +e
+          set +o pipefail
           CLANG="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           STAGE="$QEMU_ANDROID_BUILD"
           # Smoke guest boot.img (same recipe as adapter-smoke.yml).
@@ -230,6 +231,8 @@ jobs:
           cat /tmp/arm64-smoke.log
           echo "--- guest serial log (smoke-work-arm64/userdata/qemu-serial.log) ---"
           tail -20 smoke-work-arm64/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
+          echo "::warning::SERIALTAIL: $(tail -25 smoke-work-arm64/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-900)"
+          echo "::warning::CHECKS: $(grep -E 'CHECK|SMOKE|error' /tmp/arm64-smoke.log 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-600)"
           if [ $CODE -ne 0 ] || ! grep -q 'SMOKE PASS' /tmp/arm64-smoke.log; then
             echo "::error::arm64 execution smoke failed (exit $CODE): SERIAL=$(tail -25 smoke-work-arm64/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-900) $(grep -E 'CHECK|SMOKE|error' /tmp/arm64-smoke.log | tail -6 | tr '\n' '|' | cut -c1-400)"
             exit 1
@@ -240,6 +243,7 @@ jobs:
         if: success()
         run: |
           set +e
+          set +o pipefail
           # Stronger proof than the static harness above: load the
           # actual shipped libfireemu_core.so with the real Bionic
           # dynamic linker (extracted from the arm64 emulator system
@@ -401,6 +405,8 @@ jobs:
           cat /tmp/dyn-smoke.log
           echo "--- guest serial log (smoke-work-dyn/userdata/qemu-serial.log) ---"
           tail -20 smoke-work-dyn/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
+          echo "::warning::SERIALTAIL: $(tail -25 smoke-work-dyn/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-900)"
+          echo "::warning::CHECKS: $(grep -E 'CHECK|SMOKE|error|linker|dlopen|symbol|undefined|cannot' /tmp/dyn-smoke.log 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-600)"
           if [ $CODE -ne 0 ] || ! grep -q 'SMOKE PASS' /tmp/dyn-smoke.log; then
             echo "::error::dynamic .so execution failed (exit $CODE): SERIAL=$(tail -25 smoke-work-dyn/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-900) $(grep -E 'CHECK|SMOKE|error|linker|dlopen|symbol|undefined|cannot' /tmp/dyn-smoke.log | tail -6 | tr '\n' '|' | cut -c1-400)"
             exit 1
