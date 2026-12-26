@@ -655,7 +655,8 @@ static void gpu_smoke_test(void)
     uart_puthex(resp);
     uart_puts("\n");
     {
-        unsigned int *mode = (unsigned int *)(gpu_resp + 16);
+        /* resp_display_info: ctrl_hdr (24 bytes) then pmodes[]. */
+        unsigned int *mode = (unsigned int *)(gpu_resp + 24);
         if (gpu_resp_ok(resp) && mode[4] != 0) {
             width = mode[2];
             height = mode[3];
@@ -674,8 +675,8 @@ static void gpu_smoke_test(void)
     uart_puts("\n");
 
     /* RESOURCE_CREATE_2D (0x0101): resource_id@24, format@28,
-     * width@32, height@36, stride@40, size@44. Format 1 =
-     * B8G8R8A8_UNORM. */
+     * width@32, height@36 (40 bytes total; no stride/size fields).
+     * Format 1 = B8G8R8A8_UNORM. */
     gpu_begin(0x0101u);
     {
         unsigned int *c = (unsigned int *)gpu_cmd;
@@ -683,10 +684,8 @@ static void gpu_smoke_test(void)
         c[7] = 1;
         c[8] = width;
         c[9] = height;
-        c[10] = width * 4u;
-        c[11] = width * height * 4u;
     }
-    resp = gpu_finish(48u, 64u);
+    resp = gpu_finish(40u, 64u);
     uart_puts("GPU: create_2d resp=");
     uart_puthex(resp);
     uart_puts("\n");
@@ -716,9 +715,9 @@ static void gpu_smoke_test(void)
         }
     }
 
-    /* RESOURCE_ATTACH_BACKING (0x0102): resource_id@24, nr_entries@28,
+    /* RESOURCE_ATTACH_BACKING (0x0106): resource_id@24, nr_entries@28,
      * entry {addr u64@32, length u32@40, padding@44}. */
-    gpu_begin(0x0102u);
+    gpu_begin(0x0106u);
     {
         unsigned int *c = (unsigned int *)gpu_cmd;
         unsigned long long *addr =
@@ -738,18 +737,17 @@ static void gpu_smoke_test(void)
         return;
     }
 
-    /* SET_SCANOUT (0x0104): rect@24 (x,y,w,h), then resource_id@40
-     * and scanout_id@44 (QEMU's struct order; verified empirically
-     * against ERR_INVALID_RESOURCE_ID with the opposite order). */
-    gpu_begin(0x0104u);
+    /* SET_SCANOUT (0x0103): rect@24 (x,y,w,h), scanout_id@40,
+     * resource_id@44 (per QEMU's virtio_gpu.h). */
+    gpu_begin(0x0103u);
     {
         unsigned int *c = (unsigned int *)(gpu_cmd + 24);
         c[0] = 0;
         c[1] = 0;
         c[2] = width;
         c[3] = height;
-        c[4] = 1;
-        c[5] = 0;
+        c[4] = 0;
+        c[5] = 1;
     }
     resp = gpu_finish(48u, 64u);
     uart_puts("GPU: scanout resp=");
@@ -760,9 +758,9 @@ static void gpu_smoke_test(void)
         return;
     }
 
-    /* TRANSFER_TO_HOST_2D (0x0106): rect@24, offset u64@40,
+    /* TRANSFER_TO_HOST_2D (0x0105): rect@24, offset u64@40,
      * resource_id@48. */
-    gpu_begin(0x0106u);
+    gpu_begin(0x0105u);
     {
         unsigned int *c = (unsigned int *)(gpu_cmd + 24);
         unsigned long long *off = (unsigned long long *)(gpu_cmd + 40);
@@ -782,8 +780,8 @@ static void gpu_smoke_test(void)
         return;
     }
 
-    /* RESOURCE_FLUSH (0x0105): rect@24, resource_id@40. */
-    gpu_begin(0x0105u);
+    /* RESOURCE_FLUSH (0x0104): rect@24, resource_id@40. */
+    gpu_begin(0x0104u);
     {
         unsigned int *c = (unsigned int *)(gpu_cmd + 24);
         c[0] = 0;
