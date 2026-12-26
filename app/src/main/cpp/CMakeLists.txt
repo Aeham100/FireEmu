@@ -44,7 +44,9 @@ if(FIREEMU_WITH_QEMU)
     target_compile_definitions(fireemu_core PRIVATE FIREEMU_WITH_QEMU=1)
     target_include_directories(fireemu_core PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
-        ${QEMU_BUILD_DIR}/include)
+        ${QEMU_BUILD_DIR}/include
+        ${QEMU_BUILD_DIR}/include/glib-2.0
+        ${QEMU_BUILD_DIR}/include/pixman-1)
 
     # Static archives staged by native/build-qemu.sh: QEMU archives in
     # <dir>/lib (linked --whole-archive, below), cross-built sysroot

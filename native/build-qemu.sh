@@ -428,6 +428,13 @@ done
 # cflags in host checks; the Android build gets them from the staged
 # prefix at configure time, but keep a copy next to QEMU's).
 cp -r "$STAGE/include/." "$BUILD_DIR/include/" 2>/dev/null || true
+# glibconfig.h lives in lib/glib-2.0/include, not include/ — copy it
+# next to glib.h so the adapter's <glib.h> resolves with just
+# -Iinclude -Iinclude/glib-2.0 (see app/src/main/cpp/CMakeLists.txt).
+if [ -f "$STAGE/lib/glib-2.0/include/glibconfig.h" ]; then
+  mkdir -p "$BUILD_DIR/include/glib-2.0"
+  cp -f "$STAGE/lib/glib-2.0/include/glibconfig.h" "$BUILD_DIR/include/glib-2.0/"
+fi
 
 if [ ! -f "$WORK_DIR/native/qemu_adapter.c" ]; then
   echo "error: $WORK_DIR/native/qemu_adapter.c is missing" >&2
