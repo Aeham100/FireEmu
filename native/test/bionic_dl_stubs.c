@@ -20,15 +20,29 @@
  * Static Bionic requires the executable's TLS segment to be at least
  * 64-byte aligned on arm64 and aborts at startup otherwise
  * ("executable's TLS segment is underaligned"). Some staged objects
- * contribute only 8-aligned TLS; this dummy 64-aligned TLS object
- * forces PT_TLS alignment to 64 in the final link.
+ * contribute only 8-aligned TLS, and the NDK compiler was observed to
+ * drop a plain C __thread variable from this TU entirely, so the pad
+ * is emitted with top-level assembly instead: it unconditionally
+ * contributes a 64-aligned .tbss block, forcing PT_TLS alignment 64.
  */
-__attribute__((used)) __thread char fireemu_tls_alignment_pad[64] __attribute__((aligned(64)));
+extern char fireemu_tls_alignment_pad[];
+
+__asm__(".pushsection .tbss,\"awT\",@nobits\n"
+        ".balign 64\n"
+        ".globl fireemu_tls_alignment_pad\n"
+        ".type fireemu_tls_alignment_pad, @object\n"
+        ".size fireemu_tls_alignment_pad, 64\n"
+        "fireemu_tls_alignment_pad:\n"
+        ".zero 64\n"
+        ".popsection\n");
 
 void *dlopen(const char *filename, int flag)
 {
     (void)filename;
     (void)flag;
+    /* Reference the TLS pad so it can never be optimized/GC'd away. */
+    volatile char *pad = fireemu_tls_alignment_pad;
+    (void)pad;
     return NULL;
 }
 
