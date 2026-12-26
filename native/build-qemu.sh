@@ -379,7 +379,7 @@ stage_archive() {
   name="$(basename "$src")"
   dest="$(realpath -m "$BUILD_DIR/lib/$name")"
   if [ "$(head -c 8 "$src")" = '!<thin>' ]; then
-    ( cd "$(dirname "$src")" && llvm-ar t "$src" | xargs -d '\n' llvm-ar rcs "$dest" ) \
+    ( cd "$(dirname "$src")" && "$AR" t "$src" | xargs -d '\n' "$AR" rcs "$dest" ) \
       || { echo "error: failed to normalise thin archive $src" >&2; exit 1; }
   else
     cp -f "$src" "$dest"
