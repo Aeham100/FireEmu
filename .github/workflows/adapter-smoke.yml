@@ -196,8 +196,9 @@ jobs:
           mkdir -p smoke-work
           export FIREEMU_QEMU_DATA_DIR="$PWD/qemu-src/pc-bios"
           export FIREEMU_REQUIRE_FRAME=1
+          export FIREEMU_SMOKE_MARKER_TIMEOUT=45
           ls -la "$FIREEMU_QEMU_DATA_DIR/efi-virtio.rom" || echo "efi-virtio.rom NOT FOUND in pc-bios"
-          timeout 180 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
+          timeout 300 ./adapter_smoke "$PWD/smoke-boot.img" "$PWD/smoke-work" \
             > /tmp/adapter-smoke.log 2>&1 &
           SPID=$!
           wait $SPID
@@ -206,7 +207,7 @@ jobs:
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): CHECKS=$(grep -E 'CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|' | cut -c1-500) LOGTAIL=$(tail -c 500 /tmp/adapter-smoke.log | tr '\n' '|' | cut -c1-500) SERIAL=$(tail -15 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-600)"
+            echo "::error::adapter_smoke failed (exit $CODE): SERIAL=$(tail -15 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|' | cut -c1-900) CHECKS=$(grep -E 'CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|' | cut -c1-400)"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."

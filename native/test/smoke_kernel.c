@@ -303,6 +303,18 @@ static void gpu_smoke_test(void)
         unsigned int id = cfg[0];
         unsigned int vendor = id & 0xFFFFu;
         unsigned int device = id >> 16;
+        if ((devfn & 63u) == 0) {
+            uart_puts("GPU: scan ");
+            uart_puthex(devfn);
+            uart_puts("\n");
+        }
+        if (vendor == 0x1AF4u && device != 0x1050u && device != 0x1010u) {
+            uart_puts("GPU: other virtio ");
+            uart_puthex(device);
+            uart_puts(" at ");
+            uart_puthex(devfn);
+            uart_puts("\n");
+        }
         /* Modern virtio-gpu PCI id 0x1050 (transitional 0x1010).
          * Do not accept other virtio device types here. */
         if (vendor == 0x1AF4u && (device == 0x1050u || device == 0x1010u)) {
@@ -314,6 +326,7 @@ static void gpu_smoke_test(void)
             uart_puts("\n");
         }
     }
+    uart_puts("GPU: scan loop done\n");
     if (!found) {
         uart_puts("GPUFAIL: no virtio-gpu-pci found\n");
         return;
@@ -337,6 +350,7 @@ static void gpu_smoke_test(void)
             prev64 = is64;
         }
     }
+    uart_puts("GPU: bars programmed\n");
     /* Enable MEM + BUSMASTER in the PCI command register. */
     pcicfg(devfn, 0)[1] |= 0x6u;
 
@@ -346,15 +360,28 @@ static void gpu_smoke_test(void)
         uart_puts("GPUFAIL: virtio caps missing\n");
         return;
     }
+    uart_puts("GPU: caps ok\n");
     ccfg = (volatile unsigned char *)common.bar_base + common.offset;
 
 #define CC32(off) (*(volatile unsigned int *)(ccfg + (off)))
 #define CC16(off) (*(volatile unsigned short *)(ccfg + (off)))
 #define CC8(off) (*(volatile unsigned char *)(ccfg + (off)))
 
+    uart_puts("GPU: resetting\n");
     CC8(0x14) = 0;
-    while (CC8(0x14) != 0) {
+    {
+        unsigned int spins = 0;
+        while (CC8(0x14) != 0 && spins < 1000000u) {
+            spins++;
+        }
+        if (CC8(0x14) != 0) {
+            uart_puts("GPUFAIL: reset stuck status=");
+            uart_puthex(CC8(0x14));
+            uart_puts("\n");
+            return;
+        }
     }
+    uart_puts("GPU: reset done\n");
     CC8(0x14) = 1; /* ACKNOWLEDGE */
     CC8(0x14) |= 2; /* DRIVER */
     CC32(0x00) = 0;
@@ -398,6 +425,7 @@ static void gpu_smoke_test(void)
     gpu_avail_idx = 0;
     gpu_used_seen = 0;
     CC8(0x14) |= 8; /* DRIVER_OK */
+    uart_puts("GPU: queue ok\n");
 
     {
         volatile unsigned int *dcfg =
