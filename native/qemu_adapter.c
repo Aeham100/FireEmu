@@ -645,6 +645,16 @@ const char *fireemu_qemu_start(const char *firmwareCsv,
                         argv = g_renew(char *, argv, argc + 1); argv[argc++] = xstrdup(tmp_); } while (0)
     PUSH("qemu-system-arm");
     PUSH("-machine"); PUSH(machine);
+    /* Embedded QEMU has no installed datadir (no pc-bios/ roms), so
+     * option-ROM loads (e.g. efi-virtio.rom) fail fatally during device
+     * realize. Allow the host to point QEMU at a roms directory.
+     * TODO: replace env with a proper start-config parameter. */
+    {
+        const char *data_dir = getenv("FIREEMU_QEMU_DATA_DIR");
+        if (data_dir && data_dir[0]) {
+            PUSH("-L"); PUSH(data_dir);
+        }
+    }
     PUSH("-cpu"); PUSH("cortex-a15");
     PUSH("-m"); PUSHF("%d", ram);
     PUSH("-smp"); PUSHF("%d", cores);
