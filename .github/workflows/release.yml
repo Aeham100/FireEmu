@@ -184,7 +184,10 @@ jobs:
             shipped libfireemu_core.so loaded through the real Bionic
             linker64 under qemu-aarch64. In all three, the guest draws via
             the attached virtio-gpu-pci device and the host frame callback
-            verifiably receives the drawn pixels. The adapter also attaches
+            verifiably receives the drawn pixels, and a guest virtio-input
+            driver observes host-injected key/pointer events through the
+            attached virtio-keyboard-pci/virtio-tablet-pci devices. The
+            adapter also attaches
             slirp user-net + virtio-net-pci and intel-hda audio (a guest
             still needs its own drivers). The emulator UI renders real
             guest frames and forwards touch/keyboard input to the guest.

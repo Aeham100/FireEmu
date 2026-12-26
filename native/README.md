@@ -50,7 +50,11 @@ smoke guest boots to its serial marker, honors
 pause/resume/stop/second-start refusal, and drives the attached
 `virtio-gpu-pci` device (create/attach/scanout/transfer/flush)
 to draw a pattern that the host frame callback verifiably
-receives. The workflow then builds the real APK with
+receives, and a minimal guest virtio-input driver observes
+host-injected key and absolute-pointer events delivered through
+the attached `virtio-keyboard-pci`/`virtio-tablet-pci` devices
+(`FIREEMU_REQUIRE_INPUT` gate in all three executions). The
+workflow then builds the real APK with
 `-PfireemuWithQemu=true` and verifies the package contains the
 QEMU core plus the bundled pc-bios ROM assets.
 
@@ -131,11 +135,15 @@ Linking QEMU archives is only half the job. The adapter must wire:
    virtio-gpu-drawn pattern is asserted end-to-end in CI (host and
    both arm64 executions). Remaining: on-device verification with a
    real guest.
-3. **Input injection** — 🔵 adapter sends absolute-pointer and key
-   events through QEMU's input API (clamped to the 0..0x7FFF range),
+3. **Input injection** — 🔵 adapter attaches `virtio-keyboard-pci`
+   + `virtio-tablet-pci` and sends absolute-pointer and key events
+   through QEMU's input API (clamped to the 0..0x7FFF range),
    exposed over JNI (`sendPointer`/`sendKey`). The UI wires touch
    (letterbox-mapped to QEMU absolute coordinates) and hardware
    keyboard (`KeyEvent` → QKeyCode table in core) to those calls.
+   Proven end-to-end in CI: the smoke guest's virtio-input driver
+   observes the harness-injected key press and pointer position in
+   all three executions (host, static arm64, Bionic-linker64 arm64).
    Remaining: on-device verification with a bootable guest.
 4. **Sensor forwarding** — `SensorManager` → guest Goldfish sensors pipe.
 5. **Audio** — 🔵 adapter attaches `intel-hda` + `hda-duplex` backed
