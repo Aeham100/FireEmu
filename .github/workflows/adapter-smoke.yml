@@ -201,7 +201,7 @@ jobs:
           echo "--- guest serial log (smoke-work/userdata/qemu-serial.log) ---"
           tail -20 smoke-work/userdata/qemu-serial.log 2>/dev/null || echo "(no serial log)"
           if [ $CODE -ne 0 ]; then
-            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -8 | tr '\n' '|') || PROC: $(grep -E 'PROCSTATE|WD t=|BTTARGET' /tmp/adapter-smoke.log | tail -16 | tr '\n' '|' | cut -c1-950) || STACK: $(tr '\n' '|' < /tmp/addr2line.txt 2>/dev/null | cut -c1-450) || BT: $(grep -A15 -E 'WDASK|BTTARGET' /tmp/adapter-smoke.log | tail -16 | sed -E 's/ \[[0-9a-fx]+\]//g' | tr '\n' '|' | cut -c1-1000) || SER: $(tail -c 250 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
+            echo "::error::adapter_smoke failed (exit $CODE): $(grep -E 'FE-DEBUG|CHECK|SMOKE' /tmp/adapter-smoke.log | tail -6 | tr '\n' '|') || WD(n=$(grep -c 'WD t=' /tmp/adapter-smoke.log)): $(grep 'WD t=' /tmp/adapter-smoke.log | awk '{gsub("t=","",$2); gsub("state=","",$4); gsub("sys=","",$5); printf "%s%s/%s ", $2, $4, $5}' | cut -c1-420) || TOP: $(grep -oE '\([_a-zA-Z][_a-zA-Z0-9]*\+' /tmp/adapter-smoke.log | sort | uniq -c | sort -rn | head -9 | tr '\n' '|' | cut -c1-520) || LASTBT: $(grep -A15 -E 'WDASK|BTTARGET' /tmp/adapter-smoke.log | tail -16 | sed -E 's/ \[[0-9a-fx]+\]//g' | tr '\n' '|' | cut -c1-650) || SER: $(tail -c 200 smoke-work/userdata/qemu-serial.log 2>/dev/null | tr '\n' '|')"
             exit $CODE
           fi
           echo "Adapter boot smoke test passed."
