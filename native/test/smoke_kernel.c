@@ -276,10 +276,12 @@ static void gpu_submit(unsigned int cmd_len, unsigned int resp_len)
     __asm__ volatile("dsb" ::: "memory");
 }
 
+/* QEMU 9.0 virtio-gpu response header: type first (verified
+ * empirically: resp word0 = 0x1101/0x1100), fence_id follows. */
 struct gpu_resp_hdr {
-    unsigned long long fence_id;
     unsigned int type;
     unsigned int padding;
+    unsigned long long fence_id;
 };
 
 /* Start one control command: zero cmd/resp buffers and fill the
@@ -300,7 +302,7 @@ static void gpu_begin(unsigned int cmd_type)
 }
 
 /* Submit the prepared command and return the response header type
- * (offset 8: fence_id u64, then type u32). */
+ * (offset 0 in QEMU's virtio_gpu_resp_hdr). */
 static unsigned int gpu_finish(unsigned int cmd_len, unsigned int resp_len)
 {
     unsigned int type;
