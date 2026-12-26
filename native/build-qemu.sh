@@ -413,7 +413,17 @@ echo "    staged $count archives (libqemuutil.a present)"
 cp -r "$QEMU_SRC/include/." "$BUILD_DIR/include/"
 cp -f "$BUILD_DIR/qemu-out-$ABI/config-host.h" "$BUILD_DIR/include/" 2>/dev/null || true
 cp -f "$BUILD_DIR/qemu-out-$ABI/qemu-version.h" "$BUILD_DIR/include/" 2>/dev/null || true
+cp -f "$BUILD_DIR/qemu-out-$ABI/config-poison.h" "$BUILD_DIR/include/" 2>/dev/null || true
 cp -f "$BUILD_DIR/qemu-out-$ABI/qapi/"*.h "$BUILD_DIR/include/qapi/" 2>/dev/null || true
+# Generated per-target device config headers (hw/<arch>/config-devices.h
+# in the build root) — the adapter's QEMU includes pull these in.
+for d in "$BUILD_DIR/qemu-out-$ABI"/hw/*/; do
+  if [ -d "$d" ]; then
+    sub="$(basename "$d")"
+    mkdir -p "$BUILD_DIR/include/hw/$sub"
+    cp -f "$d"*.h "$BUILD_DIR/include/hw/$sub/" 2>/dev/null || true
+  fi
+done
 # glib/pixman headers for completeness (adapter includes via pkg-config
 # cflags in host checks; the Android build gets them from the staged
 # prefix at configure time, but keep a copy next to QEMU's).
