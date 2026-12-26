@@ -23,24 +23,31 @@ picture, or reports FPS for a guest that is not running.
 ## Building the real core
 
 ```bash
-# 1. Build QEMU arm-softmmu for Android (needs NDK + glib/pixman cross builds):
+# 1. Cross-compile everything for Android arm64-v8a with the NDK
+#    (libffi, libiconv, PCRE2, glib, pixman, then QEMU arm-softmmu;
+#    all from pinned sources — no prebuilt sysroot needed):
 native/build-qemu.sh "$ANDROID_NDK_HOME" /tmp/fireemu-qemu arm64-v8a
 
-# 2. Build the app with the core linked:
+# 2. Build the app with the core linked (arm64-v8a only, see ABI notes):
 ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=/tmp/fireemu-qemu
 ```
 
 `build-qemu.sh` fails fast with an actionable message at every missing
-prerequisite (NDK clang, meson/ninja, glib/pixman pkg-config files).
-The machine adapter `native/qemu_adapter.c` is checked in and compiles
-against upstream QEMU 9.0.2 headers — the `native-check.yml` workflow
-is green, syntax-checking the adapter against a pinned QEMU 9.0.2 tree
-whose QAPI headers are generated exactly as upstream does (from the
-master `qapi-schema.json`). That proves the adapter matches the 9.0.2
-embedding APIs (`qemu_init`/`qemu_main_loop`, display-change listener,
-input events); it is **not** yet proof of a full Android cross-link,
-which still needs `build-qemu.sh` + `-PfireemuWithQemu=true` with an
-NDK clang and glib/pixman cross sysroots.
+prerequisite (NDK clang, meson/ninja, downloads).
+
+**Status: the full linked build works in CI.** The
+`android-qemu.yml` workflow cross-compiles the entire stack, links
+`libfireemu_core.so` against it (standalone CMake link-check), then
+builds the real APK with `-PfireemuWithQemu=true` and verifies the
+package contains the QEMU core plus the bundled pc-bios ROM assets.
+The host-side `adapter-smoke.yml` additionally *runs* the embedded
+QEMU on the host and boots a freestanding guest kernel through the
+adapter (serial marker + clean stop verified).
+
+What that does **not** yet prove: executing the linked core on a
+physical Android device, and booting genuine Firefox OS firmware
+(needs a retail/emulator machine model — see below). No Firefox OS
+version is claimed as supported until a real image reaches Gaia.
 
 ## Embedding strategy
 
@@ -99,13 +106,17 @@ Linking QEMU archives is only half the job. The adapter must wire:
    "Machine models" above for why goldfish/ranchu/retail stay blocked).
 2. **Display handover** — 🔵 adapter registers a display-change
    listener and invokes the host frame callback with the guest surface
-   (called with the BQL held; the host must copy pixels). Wiring that
-   callback into an Android `Surface` is verified only once the core
-   is linked on-device; nothing is drawn until a real guest produces
+   (called with the BQL held; the host must copy pixels). The JNI
+   bridge copies frames into a native store exposed to Kotlin as
+   `EmulatorBackend.latestFrame()` (real guest pixels only). Remaining:
+   presenting those frames in the emulator UI (Surface/Bitmap) and
+   verifying on-device; nothing is drawn until a real guest produces
    frames.
 3. **Input injection** — 🔵 adapter sends absolute-pointer and key
-   events through QEMU's input API (clamped to the 0..0x7FFF range);
-   on-device verification pending a linked core and a bootable guest.
+   events through QEMU's input API (clamped to the 0..0x7FFF range),
+   exposed over JNI (`sendPointer`/`sendKey`). Remaining: wiring
+   touch/keyboard events in the UI to those calls, and on-device
+   verification with a bootable guest.
 4. **Sensor forwarding** — `SensorManager` → guest Goldfish sensors pipe.
 5. **Audio** — guest audio → `AudioTrack`; microphone → `AudioRecord`
    (runtime permissions already declared).
@@ -122,9 +133,14 @@ Gaia under it, no Firefox OS version is claimed as supported — see
 
 ## ABI notes
 
-- `arm64-v8a` — modern phones (primary target).
-- `armeabi-v7a` — older 32-bit devices; QEMU TCG ARM-on-ARM works but is
-  slow; Firefox OS 1.x/2.x guests are themselves ARMv7.
-- `x86_64` — emulators/Chromebooks; the guest is still emulated as ARM
-  (TCG), matching how Mozilla's x86 emulator builds could also be used
-  once a machine model for them is wired.
+- `arm64-v8a` — modern phones (primary target). **The linked build
+  currently targets arm64-v8a only**: `build-qemu.sh` staging is
+  per-ABI, so Gradle restricts `abiFilters` to `arm64-v8a` when
+  `fireemuWithQemu=true` (the script accepts other ABIs, but CMake
+  would need matching per-ABI staging dirs).
+- `armeabi-v7a` — stub builds ship for it; the linked core does not
+  (32-bit ARM has no `__int128_t`, which QEMU's headers assume when
+  configured for a 64-bit host).
+- `x86_64` — stub builds ship for it; the linked core does not yet
+  (same per-ABI staging limitation). The guest is still emulated as
+  ARM (TCG) regardless of host ABI.

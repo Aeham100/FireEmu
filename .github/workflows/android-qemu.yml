@@ -16,6 +16,8 @@ on:
     paths:
       - "native/**"
       - "app/src/main/cpp/**"
+      - "app/build.gradle.kts"
+      - "app/src/main/assets/qemu-data/**"
       - ".github/workflows/android-qemu.yml"
   workflow_dispatch:
 
