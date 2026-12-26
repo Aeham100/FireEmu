@@ -5,9 +5,10 @@ name: Android QEMU cross-build
 # libfireemu_core.so links against the staged archives with the
 # whole-archive recipe from app/src/main/cpp/CMakeLists.txt.
 #
-# This does NOT build the full APK (android.yml covers the stub build);
-# once this workflow is green, the linked APK build is:
+# After the standalone link-check, this workflow also builds the full
+# linked APK (the stub build is covered by android.yml):
 #   ./gradlew assembleDebug -PfireemuWithQemu=true -PqemuBuildDir=<dir>
+# and verifies the APK packages libfireemu_core.so + the pc-bios ROMs.
 
 on:
   push:
@@ -57,6 +58,7 @@ jobs:
               exit 1
             fi
           }
+          install_pkg "platforms;android-35" "build-tools;35.0.0"
           install_pkg "ndk;27.1.12297006"
           install_pkg "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -133,15 +135,45 @@ jobs:
           fi
           echo "libfireemu_core.so linked against cross-built QEMU archives."
 
-      - name: Upload libfireemu_core.so and build logs
+      - name: Build linked APK (assembleDebug with the QEMU core)
+        if: success()
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -PfireemuWithQemu=true -PqemuBuildDir="$QEMU_ANDROID_BUILD" \
+            > /tmp/linked-apk.log 2>&1
+          CODE=$?
+          tail -25 /tmp/linked-apk.log
+          if [ $CODE -ne 0 ]; then
+            echo "::error::linked APK build failed (exit $CODE): $(grep -E 'error:|FAILED|CMake Error' /tmp/linked-apk.log | head -10 | tr '\n' '|' | cut -c1-1400)"
+            exit $CODE
+          fi
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          echo "APK: $APK ($(du -h "$APK" | cut -f1))"
+          unzip -l "$APK" | grep -E 'libfireemu|qemu-data' | head -25
+          if ! unzip -l "$APK" | grep -q 'lib/arm64-v8a/libfireemu_core.so'; then
+            echo "::error::APK does not contain lib/arm64-v8a/libfireemu_core.so"
+            exit 1
+          fi
+          ROMS=$(unzip -l "$APK" | grep -c 'assets/qemu-data/efi-virtio.rom')
+          echo "efi-virtio.rom bundled: $ROMS (expected 1)"
+          if [ "$ROMS" != "1" ]; then
+            echo "::error::APK is missing the bundled efi-virtio.rom asset"
+            exit 1
+          fi
+          echo "Linked APK built; QEMU core + pc-bios ROMs packaged."
+
+      - name: Upload libfireemu_core.so, linked APK and build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: libfireemu_core-arm64
           path: |
             ${{ runner.temp }}/core-build/libfireemu_core.so
+            app/build/outputs/apk/debug/*.apk
             ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/build.log
             ${{ runner.temp }}/qemu-android/qemu-out-arm64-v8a/configure.log
             /tmp/build-qemu.log
             /tmp/core-link.log
+            /tmp/linked-apk.log
           if-no-files-found: ignore
