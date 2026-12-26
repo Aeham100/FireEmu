@@ -23,7 +23,7 @@
  * contribute only 8-aligned TLS; this dummy 64-aligned TLS object
  * forces PT_TLS alignment to 64 in the final link.
  */
-__thread char fireemu_tls_alignment_pad[64] __attribute__((aligned(64)));
+__attribute__((used)) __thread char fireemu_tls_alignment_pad[64] __attribute__((aligned(64)));
 
 void *dlopen(const char *filename, int flag)
 {

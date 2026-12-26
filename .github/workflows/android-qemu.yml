@@ -203,6 +203,10 @@ jobs:
           fi
           ls -la /tmp/adapter_smoke_arm64
           file /tmp/adapter_smoke_arm64
+          RE="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          echo "::warning::PT_TLS: $($RE -lW /tmp/adapter_smoke_arm64 2>/dev/null | grep -i 'tls')"
+          echo "::warning::TLS sections: $($RE -SW /tmp/adapter_smoke_arm64 2>/dev/null | grep -iE '\.tbss|\.tdata')"
+          echo "::warning::pad sections: $($RE -SW /tmp/bionic_dl_stubs.o 2>/dev/null | grep -iE '\.tbss|\.tdata')"
           # Execute the cross-built core. Nested TCG (aarch64 host binary
           # emulated by qemu-aarch64, running arm-softmmu TCG inside) is
           # slow, hence the generous marker/overall timeouts. pc-bios

@@ -188,7 +188,7 @@ fun EmulatorScreen(
                         if (state != EmulatorState.RUNNING && state != EmulatorState.PAUSED) {
                             false
                         } else {
-                            val code = GuestKeyboard.qKeyCodeFor(event.nativeKeyCode)
+                            val code = GuestKeyboard.qKeyCodeFor(event.key.nativeKeyCode)
                             if (code == null) {
                                 false
                             } else {
