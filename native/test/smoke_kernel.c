@@ -350,6 +350,12 @@ static void gpu_smoke_test(void)
             prev64 = is64;
         }
     }
+    uart_puts("GPU: bars ");
+    for (i = 0; i < 6; i++) {
+        uart_puthex(bar_bases[i]);
+        uart_putc(' ');
+    }
+    uart_puts("\n");
     uart_puts("GPU: bars programmed\n");
     /* Enable MEM + BUSMASTER in the PCI command register. */
     pcicfg(devfn, 0)[1] |= 0x6u;
@@ -361,6 +367,25 @@ static void gpu_smoke_test(void)
         return;
     }
     uart_puts("GPU: caps ok\n");
+    uart_puts("GPU: common bar=");
+    uart_puthex(common.bar_base);
+    uart_puts(" off=");
+    uart_puthex((unsigned int)common.offset);
+    uart_puts(" len=");
+    uart_puthex(common.length);
+    uart_puts("\nGPU: notify bar=");
+    uart_puthex(notify.bar_base);
+    uart_puts(" off=");
+    uart_puthex((unsigned int)notify.offset);
+    uart_puts(" len=");
+    uart_puthex(notify.length);
+    uart_puts("\nGPU: device bar=");
+    uart_puthex(device_cfg.bar_base);
+    uart_puts(" off=");
+    uart_puthex((unsigned int)device_cfg.offset);
+    uart_puts(" len=");
+    uart_puthex(device_cfg.length);
+    uart_puts("\n");
     ccfg = (volatile unsigned char *)common.bar_base + common.offset;
 
 #define CC32(off) (*(volatile unsigned int *)(ccfg + (off)))
@@ -412,12 +437,14 @@ static void gpu_smoke_test(void)
         uart_puts("\n");
         return;
     }
-    CC32(0x20) = (unsigned int)gpu_desc;
-    CC32(0x24) = 0;
-    CC32(0x28) = (unsigned int)&gpu_avail;
-    CC32(0x2C) = 0;
-    CC32(0x30) = (unsigned int)&gpu_used;
-    CC32(0x34) = 0;
+    /* Queue addresses are 64-bit fields: use single 8-byte stores
+     * (two 32-bit halves are not reliably combined by the device). */
+    *(volatile unsigned long long *)(ccfg + 0x20) =
+        (unsigned long long)(unsigned int)gpu_desc;
+    *(volatile unsigned long long *)(ccfg + 0x28) =
+        (unsigned long long)(unsigned int)&gpu_avail;
+    *(volatile unsigned long long *)(ccfg + 0x30) =
+        (unsigned long long)(unsigned int)&gpu_used;
     CC16(0x1C) = 1; /* queue_enable */
     gpu_notify_base = (volatile unsigned char *)notify.bar_base +
                       notify.offset;
@@ -431,7 +458,15 @@ static void gpu_smoke_test(void)
         volatile unsigned int *dcfg =
             (volatile unsigned int *)device_cfg.bar_base +
             device_cfg.offset;
-        uart_puts("GPU: scanouts=");
+        uart_puts("GPU: devcfg ");
+        uart_puthex(dcfg[0]);
+        uart_putc(' ');
+        uart_puthex(dcfg[1]);
+        uart_putc(' ');
+        uart_puthex(dcfg[2]);
+        uart_putc(' ');
+        uart_puthex(dcfg[3]);
+        uart_puts("\nGPU: scanouts=");
         uart_puthex(dcfg[2]);
         uart_puts("\n");
         if (dcfg[2] == 0) {
