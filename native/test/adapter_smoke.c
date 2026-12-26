@@ -107,6 +107,9 @@ static bool wait_for_marker(const char *path, const char *needle, int seconds)
 static void bt_handler(int sig)
 {
     (void)sig;
+    const char hm[] = "HND\n";
+    ssize_t hw = write(STDERR_FILENO, hm, sizeof(hm) - 1);
+    (void)hw;
     void *frames[48];
     int n = backtrace(frames, 48);
     backtrace_symbols_fd(frames, n, 2);
@@ -123,6 +126,7 @@ static void bt_install(void)
     sa.sa_flags = 0;
     sigemptyset(&sa.sa_mask);
     sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGILL, &sa, NULL);
 }
 
 int main(int argc, char **argv)
@@ -221,9 +225,14 @@ int main(int argc, char **argv)
                         printf("BTTARGET s%d tid=%ld comm=%s state=%c - asking for stack\n",
                                sample, tid, comm, state);
                         fflush(stdout);
-                        syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
+                        long rc1 = syscall(SYS_tgkill, getpid(), (int)tid, SIGSEGV);
                         struct timespec nap = { .tv_sec = 0, .tv_nsec = 250000000L };
                         nanosleep(&nap, NULL);
+                        long rc2 = syscall(SYS_tgkill, getpid(), (int)tid, SIGILL);
+                        nanosleep(&nap, NULL);
+                        printf("TGRC s%d tid=%ld rc_segv=%ld errno=%d rc_ill=%ld\n",
+                               sample, tid, rc1, errno, rc2);
+                        fflush(stdout);
                     }
                 }
             }
